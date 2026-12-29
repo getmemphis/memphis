@@ -149,12 +149,46 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
+name = "memphis"
+version = "0.1.0"
+dependencies = [
+ "memphis-core",
+ "memphis-win",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "memphis-core"
 version = "0.1.0"
 dependencies = [
  "minisign",
  "minisign-verify",
  "sha2",
+]
+
+[[package]]
+name = "memphis-update"
+version = "0.1.0"
+dependencies = [
+ "memphis-core",
+ "memphis-win",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "memphis-win"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "memphis-wm"
+version = "0.1.0"
+dependencies = [
+ "memphis-core",
+ "memphis-win",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

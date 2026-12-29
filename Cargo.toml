@@ -1,5 +1,7 @@
 [workspace]
 members = ["crates/*"]
+# The other crates are Windows programs; build them with --workspace --target.
+default-members = ["crates/core"]
 resolver = "3"
 
 [workspace.package]

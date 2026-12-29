@@ -1,0 +1,13 @@
+[package]
+name = "memphis-win"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+windows-sys = { version = "0.101", features = [
+	"Win32_Foundation",
+	"Win32_Security",
+	"Win32_System_Threading",
+] }
