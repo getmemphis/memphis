@@ -8,6 +8,7 @@ use std::{
 use crate::{
 	Version,
 	manifest::{FileEntry, ManifestError, open_manifest},
+	retry::retry_in_use,
 	state::State,
 };
 
@@ -135,7 +136,7 @@ pub fn run_update(
 		let base = format!("{}/download/v{offered}", channel.base_url);
 		let result = download(fetch, &base, &manifest.files, &temp).and_then(|()| {
 			remove_folder(&target)?;
-			Ok(fs::rename(&temp, &target)?)
+			Ok(retry_in_use(|| fs::rename(&temp, &target))?)
 		});
 		if result.is_err() {
 			let _ = remove_folder(&temp);
@@ -182,7 +183,7 @@ fn remove_temp_folders(versions: &Path) -> io::Result<()> {
 }
 
 fn remove_folder(dir: &Path) -> io::Result<()> {
-	match fs::remove_dir_all(dir) {
+	match retry_in_use(|| fs::remove_dir_all(dir)) {
 		Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
 		_ => Ok(()),
 	}

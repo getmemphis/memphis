@@ -20,7 +20,7 @@ to remove it, close memphis and delete the folder. that's all of it.
 
 memphis looks for a new release when it starts, and switches to it the next time you start it. it never swaps anything while you're playing.
 
-every release is signed with a key that isn't stored on github, and every file is checked against that signature. if a new version keeps crashing, memphis goes back to the one before it. you can see how the last check went in `update.log`.
+every update is signed with a key that isn't stored on github, and memphis checks each file against that signature before using it. the zip you download the first time isn't covered by that, so get it from the page linked above. if a new version keeps crashing, memphis goes back to the one before it. you can see how the last check went in `update.log`.
 
 ## building
 

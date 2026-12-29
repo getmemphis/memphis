@@ -108,14 +108,26 @@ stop
 echo "ok: updates on the next start"
 
 MEMPHIS_TEST_CRASH=1 publish 0.3.0 good
+updater=$app/versions/0.2.0/memphis-update.exe
+mv "$updater" "$work/updater"
 start
 wait_until "0.3.0 is staged" is next 0.3.0
 stop
+mv "$work/updater" "$updater"
+echo "ok: the previous updater covers for a missing one"
+
 start
 wait_until "0.3.0 is marked bad" has bad 0.3.0
 wait_until "0.2.0 is back" is current 0.2.0
 stop
 echo "ok: a crashing version is rolled back"
+
+mv "$updater" "$work/updater"
+start
+wait_until "the missing updater is logged" has update.log "can't start"
+stop
+mv "$work/updater" "$updater"
+echo "ok: a missing updater is logged"
 
 publish 0.4.0 good
 start

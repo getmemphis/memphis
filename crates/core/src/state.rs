@@ -6,7 +6,7 @@ use std::{
 	str::FromStr,
 };
 
-use crate::Version;
+use crate::{Version, retry::retry_in_use};
 
 /// The small files in the install folder that say which version runs.
 ///
@@ -76,6 +76,9 @@ impl State {
 	}
 
 	pub fn set_stub_version(&self, v: u32) -> io::Result<()> {
+		if self.stub_version() == Some(v) {
+			return Ok(());
+		}
 		self.write("stub", &v.to_string())
 	}
 
@@ -84,14 +87,25 @@ impl State {
 	}
 
 	/// Switches to a staged version if there is one and returns what to run.
+	/// If that can't be saved, whatever is installed still runs.
 	pub fn prepare_start(&self) -> Result<Version, StateError> {
+		self.advance().or_else(|e| {
+			self.current()
+				.filter(|v| self.is_installed(*v))
+				.or_else(|| self.rollback_target())
+				.ok_or(e)
+		})
+	}
+
+	fn advance(&self) -> Result<Version, StateError> {
 		let mut current = self.current().filter(|v| self.is_installed(*v));
 
+		let working = current.filter(|v| self.is_usable(*v));
 		if let Some(next) = self.next()
-			&& Some(next) != current
+			&& working.is_none_or(|v| next > v)
 			&& self.is_usable(next)
 		{
-			if let Some(old) = current.filter(|v| self.is_usable(*v)) {
+			if let Some(old) = working {
 				self.write("previous", &old.to_string())?;
 			}
 			self.write("current", &next.to_string())?;
@@ -152,11 +166,11 @@ impl State {
 		file.write_all(text.as_bytes())?;
 		file.sync_all()?;
 		drop(file);
-		fs::rename(temp, self.root.join(name))
+		retry_in_use(|| fs::rename(&temp, self.root.join(name)))
 	}
 
 	fn remove(&self, name: &str) -> io::Result<()> {
-		match fs::remove_file(self.root.join(name)) {
+		match retry_in_use(|| fs::remove_file(self.root.join(name))) {
 			Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
 			_ => Ok(()),
 		}
@@ -223,6 +237,25 @@ mod tests {
 			assert_eq!(s.current(), Some(v(OLD)), "{files:?}");
 			assert_eq!(s.roll_back().unwrap(), None, "{files:?}");
 		}
+	}
+
+	#[test]
+	fn older_next_is_ignored() {
+		let (_dir, s) = install(&[("current", NEW), ("next", OLD)]);
+		assert_eq!(s.prepare_start().unwrap(), v(NEW));
+		assert_eq!(s.next(), None);
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn read_only_folder_still_starts() {
+		use std::os::unix::fs::PermissionsExt;
+		let (dir, s) = install(&[("current", OLD), ("next", NEW)]);
+		let set = |mode| fs::set_permissions(&dir.0, fs::Permissions::from_mode(mode)).unwrap();
+		set(0o555);
+		let started = s.prepare_start();
+		set(0o755);
+		assert_eq!(started.unwrap(), v(OLD));
 	}
 
 	#[test]

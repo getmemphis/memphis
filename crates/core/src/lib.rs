@@ -2,6 +2,7 @@
 
 pub mod crash;
 pub mod manifest;
+mod retry;
 pub mod state;
 pub mod update;
 pub mod version;
