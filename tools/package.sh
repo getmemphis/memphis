@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Usage: tools/package.sh <outdir>
+# Builds memphis and writes the unsigned release files to <outdir>.
+#
+# Test builds only: MEMPHIS_VERSION, MEMPHIS_BASE_URL, MEMPHIS_PUBKEY and
+# MEMPHIS_TEST_CRASH=1.
+set -euo pipefail
+
+# Oldest memphis.exe this release works with, see STUB_VERSION in the stub.
+min_stub=1
+target=x86_64-pc-windows-gnu
+
+out=$(realpath -m "${1:?usage: tools/package.sh <outdir>}")
+cd "$(dirname "$0")/.."
+version=${MEMPHIS_VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)}
+features=()
+[[ -z ${MEMPHIS_TEST_CRASH:-} ]] || features=(--features memphis-wm/test-crash)
+
+[[ ! -e $out ]] || { echo "$out already exists" >&2; exit 1; }
+cargo build --quiet --locked --release --workspace --target "$target" "${features[@]}"
+
+app=$out/app
+mkdir -p "$app/versions/$version"
+cp "target/$target/release/memphis.exe" "$app/"
+cp "target/$target/release/"memphis-{wm,update}.exe "$app/versions/$version/"
+printf '%s' "$version" >"$app/current"
+
+cp "$app/memphis.exe" "$app/versions/$version/"*.exe "$out/"
+{
+	echo "memphis-manifest 1"
+	echo "version $version"
+	echo "min-stub $min_stub"
+	for name in memphis-wm.exe memphis-update.exe; do
+		hash=$(sha256sum <"$out/$name")
+		echo "file ${hash%% *} $(stat -c %s "$out/$name") $name"
+	done
+} >"$out/manifest"
+(cd "$app" && zip -qr "$out/memphis-$version.zip" memphis.exe current versions)
+rm -r "$app"
+ls "$out"
