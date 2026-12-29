@@ -3,6 +3,7 @@
 pub mod crash;
 pub mod manifest;
 pub mod state;
+pub mod update;
 pub mod version;
 
 #[cfg(test)]
