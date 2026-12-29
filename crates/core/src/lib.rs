@@ -1,6 +1,8 @@
 //! Everything memphis decides without talking to Windows.
 
+pub mod crash;
 pub mod manifest;
+pub mod state;
 pub mod version;
 
 #[cfg(test)]
