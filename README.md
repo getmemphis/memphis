@@ -38,4 +38,4 @@ chloë & contributors, <memphis@kkaii.xyz>
 
 ## license
 
-[AGPL-3.0](LICENSE)
+the code is [AGPL-3.0](LICENSE), the icons and logo are [CC BY-SA 4.0](assets/LICENSE).

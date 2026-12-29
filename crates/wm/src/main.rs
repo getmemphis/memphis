@@ -46,15 +46,24 @@ unsafe fn run() -> bool {
 		SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 		let instance = GetModuleHandleW(ptr::null());
 		let name = wide("memphis");
-		let class = WNDCLASSW {
+		// Icon 1 is linked in by the build script.
+		let icon = |width, height| {
+			let (width, height) = (GetSystemMetrics(width), GetSystemMetrics(height));
+			let id = ptr::without_provenance(1);
+			LoadImageW(instance, id, IMAGE_ICON, width, height, LR_DEFAULTCOLOR)
+		};
+		let class = WNDCLASSEXW {
+			cbSize: size_of::<WNDCLASSEXW>() as u32,
 			lpfnWndProc: Some(on_message),
 			hInstance: instance,
 			hCursor: LoadCursorW(ptr::null_mut(), IDC_ARROW),
+			hIcon: icon(SM_CXICON, SM_CYICON),
+			hIconSm: icon(SM_CXSMICON, SM_CYSMICON),
 			hbrBackground: CreateSolidBrush(BACKGROUND),
 			lpszClassName: name.as_ptr(),
 			..mem::zeroed()
 		};
-		if RegisterClassW(&class) == 0 {
+		if RegisterClassExW(&class) == 0 {
 			return false;
 		}
 
