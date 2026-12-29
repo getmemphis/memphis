@@ -3,6 +3,7 @@
 # Needs the signing key and its password, so it only runs by hand.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export GH_PAGER=cat
 
 key=${HOME}/.minisign/memphis.key
 pub=keys/memphis.pub
@@ -30,7 +31,7 @@ minisign -S -s "$key" -x "$out/manifest.minisig" -m "$out/manifest" -t "memphis 
 minisign -V -H -p "$pub" -x "$out/manifest.minisig" -m "$out/manifest"
 
 # Stays a draft until everything is uploaded, so nobody sees half a release.
-gh release create "$tag" --draft --target "$(git rev-parse HEAD)" --title "memphis $version" --notes ""  "$out"/*
+gh release create "$tag" --draft --target "$(git rev-parse HEAD)" --title "memphis $version" --notes "" "$out"/*
 gh release view "$tag" --json assets --jq '.assets[] | "\(.size)\t\(.name)"'
 read -rp "type $version to publish: " answer
 [[ $answer == "$version" ]] || die "left $tag as a draft"
