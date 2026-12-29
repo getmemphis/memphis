@@ -1,0 +1,13 @@
+[package]
+name = "memphis-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+minisign-verify = "0.3.2"
+sha2 = "0.11"
+
+[dev-dependencies]
+minisign = "0.11"

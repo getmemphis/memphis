@@ -1,0 +1,15 @@
+//! Everything memphis decides without talking to Windows.
+
+pub mod manifest;
+pub mod version;
+
+#[cfg(test)]
+mod testutil;
+
+pub use version::Version;
+
+/// Version of this build. Test builds override it.
+pub const VERSION: &str = match option_env!("MEMPHIS_VERSION") {
+	Some(v) => v,
+	None => env!("CARGO_PKG_VERSION"),
+};
