@@ -68,6 +68,8 @@ there's no clock, volume, wifi or tray in memphis yet, so maybe wait for those i
 - if memphis crashes it comes right back, with your windows where they were. if it keeps crashing, the windows desktop opens instead and your game keeps running
 - `alt` + `shift` + `e` brings the windows desktop back until you sign in again. `:stop` in the launcher does it for good
 
+one catch: windows only asks about unsaved work when its own desktop is running. memphis asks too, but only if you sign out, restart or shut down from its launcher. with `ctrl` + `alt` + `del` or the power button, save first!
+
 ever stuck on an empty screen? press `ctrl` + `shift` + `esc`, pick "run new task" and type `explorer.exe`.
 
 ## making it yours
