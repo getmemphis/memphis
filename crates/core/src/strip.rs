@@ -18,7 +18,7 @@ impl Width {
 			Self::Half => room / 2,
 			Self::TwoThirds => room * 2 / 3,
 			Self::Full => room,
-			Self::Pixels(width) => return width,
+			Self::Pixels(width) => return width.min(room - gap),
 		};
 		width - gap
 	}
@@ -41,7 +41,16 @@ pub enum Side {
 #[derive(Debug)]
 struct Column {
 	window: WindowId,
+	/// What the user asked for.
 	width: Width,
+	/// What the program insists on instead.
+	actual: Option<i32>,
+}
+
+impl Column {
+	fn pixels(&self, area_w: i32, gap: i32) -> i32 {
+		self.actual.unwrap_or(self.width.resolve(area_w, gap))
+	}
 }
 
 /// The columns of one workspace, side by side, wider than the screen if
@@ -57,7 +66,12 @@ impl Strip {
 	/// Adds a column right of the focused one and focuses it.
 	pub fn insert(&mut self, window: WindowId, width: Width) {
 		let at = (self.focused + 1).min(self.columns.len());
-		self.columns.insert(at, Column { window, width });
+		let column = Column {
+			window,
+			width,
+			actual: None,
+		};
+		self.columns.insert(at, column);
 		self.focused = at;
 	}
 
@@ -94,7 +108,27 @@ impl Strip {
 	pub fn set_width(&mut self, window: WindowId, width: Width) {
 		if let Some(at) = self.position(window) {
 			self.columns[at].width = width;
+			self.columns[at].actual = None;
 		}
+	}
+
+	/// The program refused its width and has this one instead.
+	pub fn set_actual(&mut self, window: WindowId, pixels: i32) {
+		if let Some(at) = self.position(window) {
+			self.columns[at].actual = Some(pixels);
+		}
+	}
+
+	/// Programs may accept other widths now, for example on another monitor.
+	pub fn forget_actual(&mut self) {
+		for column in &mut self.columns {
+			column.actual = None;
+		}
+	}
+
+	pub fn pixels(&self, window: WindowId, area_w: i32, gap: i32) -> Option<i32> {
+		self.position(window)
+			.map(|at| self.columns[at].pixels(area_w, gap))
 	}
 
 	pub fn width(&self, window: WindowId) -> Option<Width> {
@@ -116,7 +150,7 @@ impl Strip {
 			.columns
 			.iter()
 			.map(|column| {
-				let w = column.width.resolve(area.w, gap);
+				let w = column.pixels(area.w, gap);
 				let rect = Rect::new(x, area.y + gap, w, area.h - 2 * gap);
 				x += w + gap;
 				(column.window, rect)
@@ -176,6 +210,7 @@ mod tests {
 		assert_eq!(Width::TwoThirds.resolve(1920, 10), 1263);
 		assert_eq!(Width::Full.resolve(1920, 10), 1900);
 		assert_eq!(Width::Pixels(700).resolve(1920, 10), 700);
+		assert_eq!(Width::Pixels(3000).resolve(1920, 10), 1900);
 	}
 
 	#[test]
@@ -248,7 +283,8 @@ mod tests {
 
 	#[test]
 	fn too_wide_column_is_left_aligned() {
-		let mut s = strip(&[Width::Half, Width::Pixels(3000)]);
+		let mut s = strip(&[Width::Half; 2]);
+		s.set_actual(2, 3000);
 		assert_eq!(xs(&mut s), [-945, 10]);
 	}
 

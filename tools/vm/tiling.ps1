@@ -44,6 +44,10 @@ Check 'hung program blocks nothing' {
 	Open a | Out-Null; $b = Open b; [U]::NtSuspendProcess($b.Handle) | Out-Null
 	Open c | Out-Null; Truly "size $(Size c)" ((Size c) -eq "${half}x$tall")
 }
+Check 'slow programs get tiled anyway' {
+	Open a slow 900 | Out-Null; Start-Sleep 1; Is a $left
+	Open b slowmax | Out-Null; Start-Sleep 1; Is b $right; Is a $left
+}
 Check 'fullscreen window is left alone' {
 	Open a | Out-Null; Open game full | Out-Null
 	Is game "0,0 $($screen.Bounds.Width)x$SH"; Is a $left
@@ -75,7 +79,7 @@ Check 'closing brings windows back' {
 	taskkill /pid $wmp.Id | Out-Null
 	Truly "still running" ($wmp.WaitForExit(3000)); Truly "exit code $($wmp.ExitCode)" ($wmp.ExitCode -eq 0)
 	Start-Sleep 1
-	'a', 'b', 'c' | % { $f = [U]::Frame($_) -split '[, x]'; Truly "$_ is at $f" ([int]$f[0] -ge 0 -and [int]$f[1] -ge 0 -and [int]$f[1] -lt $H) }
+	'a', 'b', 'c' | % { Onscreen $_ }
 	Start-Wm
 }
 End-Checks

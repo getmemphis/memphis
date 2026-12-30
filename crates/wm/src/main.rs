@@ -40,6 +40,8 @@ struct App {
 	hotkeys: Option<Hotkeys>,
 	file: ConfigFile,
 	failed_reads: u32,
+	/// The timer for `VERIFY_TIMER` is running.
+	checking: bool,
 }
 
 thread_local! {
@@ -107,6 +109,7 @@ unsafe fn run() -> bool {
 			hotkeys: None,
 			file: ConfigFile::open(),
 			failed_reads: 0,
+			checking: false,
 		}));
 		with_app(window, |app| {
 			app.load_config(window);
@@ -227,10 +230,18 @@ fn with_app(window: HWND, change: impl FnOnce(&mut App)) {
 			return false;
 		};
 		change(app);
-		app.manager.lay_out()
+		let pending = app.manager.lay_out();
+		let in_game = app.manager.in_game();
+		if let Some(hotkeys) = &mut app.hotkeys {
+			hotkeys.set_in_game(in_game);
+		}
+		// Restarting a running timer would put the check off again and again.
+		let start = pending && !app.checking;
+		app.checking |= pending;
+		start
 	});
 	if moved {
-		// SAFETY: a timer on our own window; setting it again restarts it.
+		// SAFETY: a timer on our own window.
 		unsafe { SetTimer(window, VERIFY_TIMER, VERIFY_AFTER_MS, None) };
 	}
 }
@@ -249,7 +260,10 @@ unsafe extern "system" fn on_message(
 		WM_TIMER if wparam == VERIFY_TIMER => {
 			// SAFETY: our own window and timer.
 			unsafe { KillTimer(window, VERIFY_TIMER) };
-			with_app(window, |app| app.manager.verify());
+			with_app(window, |app| {
+				app.checking = false;
+				app.manager.verify();
+			});
 		}
 		WM_TIMER if wparam == RELOAD_TIMER => {
 			// SAFETY: our own window and timer.
@@ -259,6 +273,13 @@ unsafe extern "system" fn on_message(
 		WM_HOTKEY => with_app(window, |app| app.press(window, wparam)),
 		WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_DPICHANGED => {
 			with_app(window, |app| app.manager.refresh_system());
+		}
+		// Windows is shutting down. Someone could still cancel that, without
+		// anything left to bring parked windows back.
+		WM_ENDSESSION if wparam != 0 => {
+			manager::rescue();
+			// SAFETY: ends the message loop of this thread.
+			unsafe { PostQuitMessage(0) };
 		}
 		// SAFETY: ends the message loop of this thread.
 		WM_DESTROY => unsafe { PostQuitMessage(0) },

@@ -51,7 +51,7 @@ Check 'all nine workspaces' {
 	foreach ($n in (2..9) + 1) {
 		$key = 0x30 + $n; $other = if ($n -eq 1) { 0x32 } else { 0x31 }
 		[U]::Press($Alt, $Ctrl, $key); Is a $left
-		[U]::Press($Alt, $other); Start-Sleep -Milliseconds 200; Offscreen a
+		[U]::Press($Alt, $other); Start-Sleep -Milliseconds 200; Offscreen a; Truly 'a still has the keyboard' ([U]::Title() -ne 'a')
 		[U]::Press($Alt, $key); Is a $left; Focused a
 	}
 	[U]::Press($Alt, $ArrowDown); Start-Sleep -Milliseconds 200; Offscreen a
@@ -62,6 +62,25 @@ Check 'monitor shortcuts with one monitor' {
 	foreach ($arrow in $ArrowLeft, $ArrowRight) {
 		[U]::Press($Alt, $Shift, $arrow); [U]::Press($Alt, $Ctrl, $Shift, $arrow); Is a $left; Focused a
 	}
+}
+Check 'widths with a minimum' {
+	Open a min ($half + 100) | Out-Null; Start-Sleep 1; [U]::Press($Alt, (Letter E))
+	Is a "$g,$g $([math]::Truncate(($W - $g) * 2 / 3) - $g)x$tall"
+}
+Check 'floating windows stay in front' {
+	Open a | Out-Null; Open f fixed | Out-Null; [U]::Press($Alt, $ArrowLeft); Focused a; Start-Sleep -Milliseconds 500
+	Truly 'a covers f' ([U]::Above('f', 'a'))
+}
+Check 'a growing float takes no focus' {
+	$a = Open a; $f = Open f grow; [U]::Press($Alt, $ArrowLeft); Focused a; $before = Size f; Start-Sleep 3
+	Truly 'f did not grow' ((Size f) -ne $before); Open b | Out-Null; [U]::Press($Alt, $ArrowLeft); Focused a
+	[U]::Press($Alt, (Letter Q)); Truly 'a is still open' ($a.WaitForExit(2000)); Truly 'f got closed' (-not $f.HasExited)
+}
+Check 'games keep their shortcuts' {
+	Open a | Out-Null; $game = Open game full; [U]::Press($Alt, (Letter Q)); [U]::Press($Alt, (Letter W)); Start-Sleep -Milliseconds 500
+	Truly 'the game got closed' (-not $game.HasExited); Is game "0,0 $($screen.Bounds.Width)x$SH"
+	[U]::Press($Alt, 0x32); Start-Sleep -Milliseconds 300; Truly 'cannot leave' ([U]::Title() -ne 'game'); [U]::Press($Alt, 0x31); Focused game
+	$game.Kill(); Focused a; $x = $opened[0]; [U]::Press($Alt, (Letter Q)); Truly 'shortcuts did not return' ($x.WaitForExit(2000))
 }
 Check 'opens a terminal' {
 	$before = (Get-Process powershell).Id; [U]::Press($Alt, (Letter T))
@@ -110,8 +129,12 @@ Check 'own config survives a restart' {
 	Save '// mine'; $wmp.Kill(); Start-Sleep -Milliseconds 300; Start-Wm; Truly 'overwritten' ((Get-Content $config -Raw) -eq '// mine')
 }
 Check 'quit brings windows back' {
-	'a', 'b', 'c' | % { Open $_ | Out-Null }; [U]::Press($Alt, $Shift, (Letter E))
+	$note = 'Untitled - Notepad'; $opened += Start-Process notepad -PassThru; Start-Sleep 2
+	'b', 'c', 'd' | % { Open $_ | Out-Null }; Offscreen $note; Offscreen b
+	[U]::ShowWindowAsync([U]::Find($note), 7) | Out-Null; Start-Sleep -Milliseconds 500; [U]::Press($Alt, $Shift, (Letter E))
 	Truly 'still running' ($wmp.WaitForExit(3000)); Truly "exit code $($wmp.ExitCode)" ($wmp.ExitCode -eq 0); Start-Sleep 1
-	'a', 'b', 'c' | % { $f = [U]::Frame($_) -split '[, x]'; Truly "$_ is at $f" ([int]$f[0] -ge 0 -and [int]$f[1] -ge 0 -and [int]$f[1] -lt $H) }
+	[U]::ShowWindowAsync([U]::Find($note), 9) | Out-Null; Start-Sleep -Milliseconds 500
+	$note, 'b', 'c', 'd' | % { Onscreen $_ }
+	Stop-Process -Name notepad
 }
 End-Checks

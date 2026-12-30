@@ -43,6 +43,7 @@ pub struct Placement {
 	pub window: WindowId,
 	pub rect: Rect,
 	pub parked: bool,
+	pub floating: bool,
 }
 
 #[derive(Default)]
@@ -57,6 +58,11 @@ struct Workspace {
 impl Workspace {
 	fn focused(&self) -> Option<WindowId> {
 		self.focused_float.or(self.strip.focused())
+	}
+
+	fn windows(&self) -> Vec<WindowId> {
+		let floats = self.floats.iter().map(|(w, _)| *w);
+		self.strip.windows().chain(floats).collect()
 	}
 
 	fn has(&self, window: WindowId) -> bool {
@@ -118,6 +124,15 @@ enum Slot {
 	Float(Rect),
 }
 
+impl Slot {
+	fn centred_on(self, area: &Rect) -> Self {
+		match self {
+			Self::Float(rect) => Self::Float(rect.centred_on(area)),
+			tile => tile,
+		}
+	}
+}
+
 struct Screen {
 	monitor: Monitor,
 	workspaces: [Workspace; WORKSPACES as usize],
@@ -137,8 +152,15 @@ impl Screen {
 		&mut self.workspaces[self.active]
 	}
 
+	fn forget_actual(&mut self) {
+		for space in &mut self.workspaces {
+			space.strip.forget_actual();
+		}
+	}
+
 	fn gap(&self, gaps: i32) -> i32 {
-		gaps * self.monitor.dpi as i32 / 96
+		let gap = gaps * self.monitor.dpi as i32 / 96;
+		gap.min(self.monitor.work.w.min(self.monitor.work.h) / 4)
 	}
 }
 
@@ -152,6 +174,10 @@ pub struct Desktop {
 	games: HashSet<WindowId>,
 	/// Widths to return to after maximizing.
 	unmaximized: HashMap<WindowId, Width>,
+	/// The monitor and workspace of windows whose monitor is gone.
+	homes: HashMap<WindowId, (isize, usize)>,
+	/// The workspace that was shown on monitors that are gone.
+	shown: HashMap<isize, usize>,
 }
 
 impl Desktop {
@@ -163,6 +189,8 @@ impl Desktop {
 			new_window,
 			games: HashSet::new(),
 			unmaximized: HashMap::new(),
+			homes: HashMap::new(),
+			shown: HashMap::new(),
 		};
 		desktop.set_monitors(monitors);
 		desktop
@@ -171,17 +199,45 @@ impl Desktop {
 	pub fn configure(&mut self, gaps: i32, new_window: Width) {
 		self.gaps = gaps;
 		self.new_window = new_window;
+		self.screens.iter_mut().for_each(Screen::forget_actual);
 	}
 
-	/// Windows from monitors that are gone move to the main one. An empty
+	/// Windows from monitors that are gone move to the main one, until their
+	/// monitor returns. An empty
 	/// list, as Windows briefly reports when screens sleep, is ignored.
 	pub fn set_monitors(&mut self, mut monitors: Vec<Monitor>) {
 		if monitors.is_empty() {
 			return;
 		}
 		monitors.sort_by_key(|m| (m.bounds.x, m.bounds.y));
-		let focused = self.screens.get(self.focused).map(|s| s.monitor.id);
+		for screen in &self.screens {
+			let id = screen.monitor.id;
+			if monitors.iter().all(|m| m.id != id) {
+				self.shown.insert(id, screen.active);
+				for (i, space) in screen.workspaces.iter().enumerate() {
+					for window in space.windows() {
+						self.homes.entry(window).or_insert((id, i));
+					}
+				}
+			}
+		}
+		let mut focused = self.screens.get(self.focused).map(|s| s.monitor.id);
 		let mut old = std::mem::take(&mut self.screens);
+		if !monitors
+			.iter()
+			.any(|m| old.iter().any(|s| s.monitor.id == m.id))
+		{
+			// Sleeping monitors can be replaced by a placeholder. Keep the main
+			// one's workspaces as they are.
+			let from = old.iter().position(|s| s.monitor.primary).unwrap_or(0);
+			let to = monitors.iter().find(|m| m.primary).unwrap_or(&monitors[0]);
+			if let Some(screen) = old.get_mut(from) {
+				if focused == Some(screen.monitor.id) {
+					focused = Some(to.id);
+				}
+				screen.monitor.id = to.id;
+			}
+		}
 		for monitor in monitors {
 			let known = old.iter().position(|s| s.monitor.id == monitor.id);
 			let mut screen = match known {
@@ -190,6 +246,12 @@ impl Desktop {
 			};
 			if screen.monitor.bounds != monitor.bounds {
 				recentre(&mut screen, &monitor.work);
+			}
+			if screen.monitor != monitor {
+				screen.forget_actual();
+			}
+			if let Some(active) = self.shown.remove(&monitor.id) {
+				screen.active = active;
 			}
 			screen.monitor = monitor;
 			self.screens.push(screen);
@@ -206,9 +268,7 @@ impl Desktop {
 				.zip(&mut self.screens[primary].workspaces)
 			{
 				let focused = to.focused();
-				let windows: Vec<_> = from.strip.windows().collect();
-				let floats = from.floats.iter().map(|(w, _)| *w);
-				for window in windows.into_iter().chain(floats.collect::<Vec<_>>()) {
+				for window in from.windows() {
 					if let Some(slot) = from.take(window) {
 						to.insert(window, slot);
 					}
@@ -223,14 +283,57 @@ impl Desktop {
 			.iter()
 			.position(|s| Some(s.monitor.id) == focused)
 			.unwrap_or(primary);
+		self.send_home();
 	}
 
-	/// Takes in a new window on the monitor it is on, and focuses it.
+	/// Returns windows to monitors that are back.
+	fn send_home(&mut self) {
+		let windows: Vec<_> = self
+			.screens
+			.iter()
+			.flat_map(|s| &s.workspaces)
+			.flat_map(Workspace::windows)
+			.collect();
+		for window in windows {
+			let Some(&(id, workspace)) = self.homes.get(&window) else {
+				continue;
+			};
+			let Some(to) = self.screens.iter().position(|s| s.monitor.id == id) else {
+				continue;
+			};
+			self.homes.remove(&window);
+			let Some((from, now)) = self.find(window).filter(|(from, _)| *from != to) else {
+				continue;
+			};
+			let space = &mut self.screens[from].workspaces[now];
+			let focused = space.focused();
+			let Some(slot) = space.take(window) else {
+				continue;
+			};
+			if let Some(focused) = focused.filter(|w| *w != window) {
+				space.focus(focused);
+			}
+			let screen = &mut self.screens[to];
+			let slot = slot.centred_on(&screen.monitor.work);
+			screen.workspaces[workspace].insert(window, slot);
+		}
+	}
+
+	/// Takes in a window on the monitor it is on, and focuses it.
 	pub fn add(&mut self, window: WindowId, rect: Rect, floating: bool) {
+		self.insert(self.nearest(&rect), window, rect, floating);
+	}
+
+	/// Takes in a window on the focused monitor, and focuses it.
+	pub fn open(&mut self, window: WindowId, rect: Rect, floating: bool) {
+		self.insert(self.focused, window, rect, floating);
+	}
+
+	fn insert(&mut self, screen: usize, window: WindowId, rect: Rect, floating: bool) {
 		if self.screens.is_empty() || self.find(window).is_some() {
 			return;
 		}
-		self.focused = self.nearest(&rect);
+		self.focused = screen;
 		let screen = &mut self.screens[self.focused];
 		let slot = if floating {
 			Slot::Float(rect.centred_on(&screen.monitor.work))
@@ -246,6 +349,7 @@ impl Desktop {
 		}
 		self.games.remove(&window);
 		self.unmaximized.remove(&window);
+		self.homes.remove(&window);
 	}
 
 	/// The user or a program focused this window, wherever it is.
@@ -257,30 +361,68 @@ impl Desktop {
 		}
 	}
 
-	/// The window ended up with this size and place, by mouse or by its own will.
-	pub fn window_resized(&mut self, window: WindowId, rect: Rect) {
-		let Some((at, workspace)) = self.find(window) else {
+	/// The user let go of a window after moving or resizing it.
+	pub fn drag_ended(&mut self, window: WindowId, rect: Rect) {
+		let Some(at) = self.find_adjustable(window) else {
 			return;
 		};
 		let nearest = self.nearest(&rect);
-		let screen = &mut self.screens[at];
-		let gap = screen.gap(self.gaps);
-		let area = screen.monitor.work.w;
-		let shown = screen.active == workspace;
-		let space = &mut screen.workspaces[workspace];
-		if !shown || space.fullscreen == Some(window) || self.games.contains(&window) {
-			return;
-		}
-		if let Some(width) = space.strip.width(window) {
-			if width.resolve(area, gap) != rect.w {
-				space.strip.set_width(window, Width::Pixels(rect.w));
+		let (gap, area) = self.gap_and_width(at);
+		let space = self.screens[at].workspace();
+		if let Some(pixels) = space.strip.pixels(window, area, gap) {
+			if pixels != rect.w {
+				let width = Width::Pixels(Width::Pixels(rect.w).resolve(area, gap));
+				space.strip.set_width(window, width);
 			}
 			return;
 		}
 		space.take(window);
+		if nearest != at {
+			self.homes.remove(&window);
+		}
 		let to = self.screens[nearest].workspace();
 		to.insert(window, Slot::Float(rect));
 		self.focused = nearest;
+	}
+
+	/// Like `drag_ended`, but the size isn't the user's choice.
+	pub fn moved(&mut self, window: WindowId, rect: Rect) {
+		let floats = self.find_adjustable(window).is_some_and(|at| {
+			let screen = &self.screens[at];
+			screen.workspaces[screen.active].float(window).is_some()
+		});
+		if floats {
+			self.drag_ended(window, rect);
+		}
+	}
+
+	/// The program chose this size or place itself, against ours.
+	pub fn adjusted(&mut self, window: WindowId, rect: Rect) {
+		let Some(at) = self.find_adjustable(window) else {
+			return;
+		};
+		let (gap, area) = self.gap_and_width(at);
+		let space = self.screens[at].workspace();
+		if let Some((_, float)) = space.floats.iter_mut().find(|(w, _)| *w == window) {
+			*float = rect;
+		} else if space.strip.pixels(window, area, gap) != Some(rect.w) {
+			space.strip.set_actual(window, rect.w);
+		}
+	}
+
+	/// The screen of a window whose size can be taken over: on screen, and
+	/// not fullscreen.
+	fn find_adjustable(&self, window: WindowId) -> Option<usize> {
+		let (at, workspace) = self.find(window)?;
+		let screen = &self.screens[at];
+		let fullscreen = screen.workspaces[workspace].fullscreen == Some(window);
+		let adjustable = screen.active == workspace && !fullscreen && !self.games.contains(&window);
+		adjustable.then_some(at)
+	}
+
+	fn gap_and_width(&self, screen: usize) -> (i32, i32) {
+		let screen = &self.screens[screen];
+		(screen.gap(self.gaps), screen.monitor.work.w)
 	}
 
 	pub fn set_game(&mut self, window: WindowId, game: bool) {
@@ -373,6 +515,7 @@ impl Desktop {
 			let home = &screen.monitor;
 			for (i, space) in screen.workspaces.iter_mut().enumerate() {
 				let shown = i == screen.active;
+				let focused = space.strip.focused();
 				let tiles = space.strip.place(home.work, gap).into_iter();
 				let tiles = tiles.map(|(window, rect)| (window, rect, true));
 				let floats = space.floats.iter().map(|(w, rect)| (*w, *rect, false));
@@ -381,7 +524,7 @@ impl Desktop {
 						(park(target, home, &all), true)
 					} else if space.fullscreen == Some(window) {
 						(home.bounds, false)
-					} else if tiled {
+					} else if tiled && focused != Some(window) {
 						settle(target, home, &all)
 					} else {
 						(target, false)
@@ -391,6 +534,7 @@ impl Desktop {
 							window,
 							rect,
 							parked,
+							floating: !tiled,
 						});
 					}
 				}
@@ -413,6 +557,7 @@ impl Desktop {
 				});
 				for (window, rect) in tiles.chain(space.floats.iter().copied()) {
 					let mut rect = rect;
+					let floating = space.float(window).is_some();
 					rect.w = rect.w.min(work.w);
 					rect.h = rect.h.min(work.h);
 					if !work.contains(&rect) {
@@ -423,6 +568,7 @@ impl Desktop {
 							window,
 							rect,
 							parked: false,
+							floating,
 						});
 					}
 				}
@@ -474,12 +620,12 @@ impl Desktop {
 		let Some(slot) = self.space().take(window) else {
 			return;
 		};
-		let slot = match slot {
-			Slot::Float(rect) if screen != self.focused => {
-				Slot::Float(rect.centred_on(&self.screens[screen].monitor.work))
-			}
-			other => other,
+		let slot = if screen == self.focused {
+			slot
+		} else {
+			slot.centred_on(&self.screens[screen].monitor.work)
 		};
+		self.homes.remove(&window);
 		self.focused = screen;
 		self.screens[screen].active = workspace;
 		self.space().insert(window, slot);
@@ -638,7 +784,7 @@ mod tests {
 		assert_eq!(at(&mut d, 7).rect, centred);
 		assert_eq!(at(&mut d, 1).rect.x, 10);
 		let moved = Rect::new(50, 60, 420, 240);
-		d.window_resized(7, moved);
+		d.drag_ended(7, moved);
 		d.apply(&Action::FocusWorkspace(2));
 		assert!(at(&mut d, 7).parked);
 		assert!(!d.is_shown(7));
@@ -652,7 +798,7 @@ mod tests {
 	fn dragging_a_float_to_another_monitor_hands_it_over() {
 		let mut d = desktop(2, 0);
 		d.add(7, Rect::new(0, 0, 400, 240), true);
-		d.window_resized(7, Rect::new(2500, 60, 400, 240));
+		d.drag_ended(7, Rect::new(2500, 60, 400, 240));
 		d.apply(&Action::FocusMonitor(Side::Left));
 		d.apply(&Action::FocusWorkspace(2));
 		assert_eq!(visible(&mut d), [7]);
@@ -682,7 +828,7 @@ mod tests {
 	#[test]
 	fn maximize_toggles_back_to_the_old_width() {
 		let mut d = desktop(1, 1);
-		d.window_resized(1, Rect::new(10, 10, 700, 1020));
+		d.drag_ended(1, Rect::new(10, 10, 700, 1020));
 		d.apply(&Action::MaximizeColumn);
 		assert_eq!(at(&mut d, 1).rect.w, 1900);
 		d.apply(&Action::MaximizeColumn);
@@ -694,7 +840,7 @@ mod tests {
 		let mut d = desktop(1, 2);
 		d.apply(&Action::FullscreenWindow);
 		assert_eq!(at(&mut d, 2).rect, MAIN);
-		d.window_resized(2, MAIN);
+		d.drag_ended(2, MAIN);
 		d.apply(&Action::FocusColumn(Side::Left));
 		assert_eq!(at(&mut d, 2).rect.w, 945);
 	}
@@ -795,7 +941,7 @@ mod tests {
 		let mut d = desktop(1, 1);
 		d.remove(99);
 		d.window_focused(99);
-		d.window_resized(99, MAIN);
+		d.drag_ended(99, MAIN);
 		d.add(1, MAIN, true);
 		assert_eq!(d.placements().len(), 1);
 		d.remove(1);
@@ -812,5 +958,150 @@ mod tests {
 		assert!(matches!(d.apply(&Action::Quit), Some(Request::Quit)));
 		let spawn = d.apply(&Action::Spawn(vec!["cmd.exe".into()]));
 		assert!(matches!(spawn, Some(Request::Spawn(s)) if s == ["cmd.exe"]));
+	}
+
+	#[test]
+	fn opened_windows_go_to_the_focused_monitor() {
+		let mut d = desktop(2, 1);
+		d.apply(&Action::FocusMonitor(Side::Right));
+		d.open(5, Rect::new(100, 100, 500, 400), false);
+		assert_eq!(at(&mut d, 5).rect.x, 1930);
+	}
+
+	#[test]
+	fn refused_width_keeps_the_wanted_one() {
+		let mut d = desktop(1, 1);
+		d.adjusted(1, Rect::new(10, 10, 1010, 1020));
+		assert_eq!(at(&mut d, 1).rect.w, 1010);
+		d.apply(&Action::SwitchColumnWidth);
+		assert_eq!(at(&mut d, 1).rect.w, 1263);
+		d.apply(&Action::MaximizeColumn);
+		d.adjusted(1, Rect::new(10, 10, 1899, 1020));
+		d.apply(&Action::MaximizeColumn);
+		assert_eq!(at(&mut d, 1).rect.w, 1263);
+	}
+
+	#[test]
+	fn refused_width_is_forgotten_when_the_monitor_changes() {
+		let mut d = desktop(1, 1);
+		d.adjusted(1, Rect::new(10, 10, 1010, 1020));
+		let mut changed = monitor(1, 0, 96);
+		changed.work.h -= 10;
+		d.set_monitors(vec![changed]);
+		assert_eq!(at(&mut d, 1).rect.w, 945);
+	}
+
+	#[test]
+	fn a_rescaled_tile_keeps_its_width_and_a_float_moves() {
+		let mut d = desktop(2, 1);
+		d.moved(1, Rect::new(2500, 60, 1417, 1020));
+		assert_eq!(at(&mut d, 1).rect.w, 945);
+		d.add(7, Rect::new(0, 0, 400, 240), true);
+		let there = Rect::new(2500, 60, 600, 360);
+		d.moved(7, there);
+		assert_eq!(at(&mut d, 7).rect, there);
+	}
+
+	#[test]
+	fn dragging_a_tile_without_resizing_keeps_its_width() {
+		let mut d = desktop(1, 1);
+		d.adjusted(1, Rect::new(10, 10, 1010, 1020));
+		d.drag_ended(1, Rect::new(300, 10, 1010, 1020));
+		d.apply(&Action::SwitchColumnWidth);
+		assert_eq!(at(&mut d, 1).rect.w, 1263);
+	}
+
+	#[test]
+	fn a_float_changing_itself_takes_no_focus() {
+		let mut d = desktop(2, 1);
+		d.add(7, Rect::new(0, 0, 400, 240), true);
+		d.window_focused(1);
+		let grown = Rect::new(2500, 60, 600, 500);
+		d.adjusted(7, grown);
+		assert_eq!(at(&mut d, 7).rect, grown);
+		assert_eq!(d.focused(), Some(1));
+		d.apply(&Action::FocusWorkspace(2));
+		let before = at(&mut d, 7);
+		d.adjusted(7, before.rect);
+		d.apply(&Action::FocusWorkspace(1));
+		assert_eq!(at(&mut d, 7).rect, grown);
+	}
+
+	#[test]
+	fn the_focused_column_is_never_parked() {
+		let mut d = desktop(2, 1);
+		d.window_focused(1);
+		d.drag_ended(1, Rect::new(10, 10, 2100, 1020));
+		assert_eq!(at(&mut d, 1).rect.w, 1900);
+		d.adjusted(1, Rect::new(10, 10, 2100, 1020));
+		let p = at(&mut d, 1);
+		assert_eq!((p.rect.x, p.rect.w, p.parked), (10, 2100, false));
+	}
+
+	#[test]
+	fn a_renamed_monitor_keeps_everything() {
+		let mut d = desktop(1, 2);
+		d.apply(&Action::FocusWorkspace(3));
+		d.add(5, MAIN, false);
+		for id in [99, 1] {
+			let mut other = monitor(id, 0, 96);
+			other.primary = true;
+			d.set_monitors(vec![other]);
+			assert_eq!(visible(&mut d), [5]);
+		}
+	}
+
+	#[test]
+	fn windows_return_to_a_monitor_that_comes_back() {
+		let both = || vec![monitor(1, 0, 96), monitor(2, 1920, 96)];
+		// Gone for a while, both replaced by a placeholder, or waking up in turn.
+		let mut placeholder = monitor(99, 0, 96);
+		placeholder.primary = true;
+		for steps in [
+			vec![vec![monitor(1, 0, 96)]],
+			vec![vec![placeholder]],
+			vec![vec![monitor(99, 0, 96)], vec![monitor(2, 0, 96)]],
+		] {
+			let mut d = desktop(2, 2);
+			d.apply(&Action::FocusMonitor(Side::Right));
+			d.apply(&Action::FocusWorkspace(3));
+			d.open(5, MAIN, false);
+			d.open(6, MAIN, false);
+			for step in steps {
+				d.set_monitors(step);
+			}
+			d.set_monitors(both());
+			assert_eq!(visible(&mut d), [1, 2, 5, 6]);
+			assert_eq!(at(&mut d, 5).rect.x, 1930);
+			assert_eq!(at(&mut d, 1).rect.x, 10);
+		}
+	}
+
+	#[test]
+	fn windows_moved_by_hand_stay_when_the_monitor_comes_back() {
+		let mut d = desktop(2, 0);
+		d.apply(&Action::FocusMonitor(Side::Right));
+		d.open(5, MAIN, false);
+		d.set_monitors(vec![monitor(1, 0, 96)]);
+		d.window_focused(5);
+		d.apply(&Action::MoveColumnToWorkspace(4));
+		d.set_monitors(vec![monitor(1, 0, 96), monitor(2, 1920, 96)]);
+		assert_eq!(at(&mut d, 5).rect.x, 10);
+	}
+
+	#[test]
+	fn huge_gaps_leave_room_for_windows() {
+		let mut d = desktop(1, 2);
+		d.configure(10_000, Width::Half);
+		for p in d.placements().into_iter().chain(d.rescue()) {
+			assert!(p.rect.w > 100 && p.rect.h > 100, "{p:?}");
+		}
+	}
+
+	#[test]
+	fn placements_tell_floats_apart() {
+		let mut d = desktop(1, 1);
+		d.add(7, Rect::new(0, 0, 400, 240), true);
+		assert!(at(&mut d, 7).floating && !at(&mut d, 1).floating);
 	}
 }

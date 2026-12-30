@@ -243,6 +243,63 @@ pub fn is_maximized(window: HWND) -> bool {
 	unsafe { IsZoomed(window) != 0 }
 }
 
+pub fn is_minimized(window: HWND) -> bool {
+	// SAFETY: accepts any handle.
+	unsafe { IsIconic(window) != 0 }
+}
+
+pub fn exists(window: HWND) -> bool {
+	// SAFETY: accepts any handle.
+	unsafe { IsWindow(window) != 0 }
+}
+
+pub fn dpi(window: HWND) -> u32 {
+	// SAFETY: accepts any handle.
+	unsafe { GetDpiForWindow(window) }
+}
+
+/// Whether the program gets to its messages right now.
+pub fn responds(window: HWND) -> bool {
+	const PATIENCE_MS: u32 = 20;
+	let flags = SMTO_ABORTIFHUNG | SMTO_BLOCK;
+	// SAFETY: WM_NULL does nothing, and accepts any handle.
+	unsafe { SendMessageTimeoutW(window, WM_NULL, 0, 0, flags, PATIENCE_MS, ptr::null_mut()) != 0 }
+}
+
+pub fn put_behind(window: HWND, other: HWND) {
+	let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS;
+	// SAFETY: accepts any handles.
+	unsafe { SetWindowPos(window, other, 0, 0, 0, 0, flags) };
+}
+
+/// Like `place`, but also for minimized windows, which stay minimized. Waits
+/// for those, or it would get lost when memphis exits right after.
+pub fn bring_back(window: HWND, target: Rect) {
+	if !is_minimized(window) {
+		place(window, target);
+		return;
+	}
+	// SAFETY: accepts any handle; `placement` has its size set.
+	unsafe {
+		let mut placement: WINDOWPLACEMENT = zeroed();
+		placement.length = size_of::<WINDOWPLACEMENT>() as u32;
+		if GetWindowPlacement(window, &mut placement) == 0 {
+			return;
+		}
+		if !responds(window) {
+			placement.flags |= WPF_ASYNCWINDOWPLACEMENT;
+		}
+		placement.showCmd = SW_SHOWMINNOACTIVE as u32;
+		placement.rcNormalPosition = RECT {
+			left: target.x,
+			top: target.y,
+			right: target.right(),
+			bottom: target.bottom(),
+		};
+		SetWindowPlacement(window, &placement);
+	}
+}
+
 /// Ends the maximized state, without waiting for it.
 pub fn unmaximize(window: HWND) {
 	// SAFETY: accepts any handle.

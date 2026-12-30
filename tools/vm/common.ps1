@@ -29,6 +29,7 @@ public static class U {
 	[DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);
 	[DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr w, int m, IntPtr a, StringBuilder s);
 	public static string Message() { var d = FindWindow("#32770", "memphis"); if (d == IntPtr.Zero) return ""; IntPtr c = IntPtr.Zero; var all = ""; while ((c = FindWindowEx(d, c, "Static", null)) != IntPtr.Zero) { var s = new StringBuilder(2000); SendMessage(c, 13, (IntPtr)2000, s); all += s; } return all; }
+	public static bool Above(string a, string b) { IntPtr wa = Find(a), wb = Find(b); int i = 0, ia = -1, ib = -1; EnumWindows((w, l) => { if (w == wa) ia = i; if (w == wb) ib = i; i++; return true; }, IntPtr.Zero); return ia < ib; }
 	public static string Title() { var s = new StringBuilder(200); GetWindowText(GetForegroundWindow(), s, 200); return s.ToString(); }
 	[DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr LoadKeyboardLayout(string id, int f);
 	[DllImport("user32")] static extern bool PostMessage(IntPtr w, int m, IntPtr a, IntPtr l);
@@ -54,6 +55,9 @@ static class P {
 		if (a[1] == "min") f.MinimumSize = new Size(int.Parse(a[2]), 300);
 		if (a[1] == "full") { f.FormBorderStyle = FormBorderStyle.None; f.Bounds = Screen.PrimaryScreen.Bounds; }
 		if (a[1] == "dialog") f.Shown += (s, e) => new Form { Text = a[0] + " dialog", Width = 500, Height = 300, AutoScaleMode = AutoScaleMode.None }.Show(f);
+		if (a[1] == "slow" || a[1] == "slowmax") f.Shown += (s, e) => { f.Refresh(); System.Threading.Thread.Sleep(1200); };
+		if (a[1] == "slowmax") f.WindowState = FormWindowState.Maximized;
+		if (a[1] == "grow") { f.FormBorderStyle = FormBorderStyle.FixedSingle; var t = new Timer { Interval = 2500, Enabled = true }; t.Tick += (s, e) => { t.Stop(); f.Size = new Size(f.Width + 90, f.Height + 60); }; }
 		if (a[1] == "text") {
 			var box = new TextBox { Multiline = true, Dock = DockStyle.Fill };
 			box.TextChanged += (s, e) => f.Text = "typed " + box.Text;
@@ -101,6 +105,7 @@ function Is($title, $want) {
 }
 function Size($title) { [U]::Frame($title).Split(' ')[1] }
 function Offscreen($title) { $f = [U]::Frame($title) -split '[, x]'; if ([int]$f[1] -lt $SH -and [int]$f[0] -lt $screen.Bounds.Width -and [int]$f[0] + [int]$f[2] -gt 0) { throw "$title is on screen: $($f -join ' ')" } }
+function Onscreen($title) { $f = [int[]]([U]::Frame($title) -split '[, x]'); if ($f[0] -lt 0 -or $f[1] -lt 0 -or $f[0] + $f[2] -gt $W -or $f[1] + $f[3] -gt $H) { throw "$title is at $f" } }
 function Truly($what, $value) { if (-not $value) { throw $what } }
 function Check($name, [scriptblock]$body) {
 	if ($name -notlike $Only) { return }
