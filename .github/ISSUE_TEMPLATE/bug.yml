@@ -1,0 +1,61 @@
+name: something's broken
+description: a window went missing, a game acts up, anything that shouldn't happen
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: what happened?
+      description: and what did you expect instead? screenshots are welcome
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: how do we make it happen?
+      placeholder: |
+        1. open two windows
+        2. press alt + w
+        3. ...
+  - type: input
+    id: version
+    attributes:
+      label: memphis version
+      description: it's in the file `%LOCALAPPDATA%\memphis\current`
+      placeholder: 0.3.0
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: windows version
+      description: press win + r, type `winver` and press enter
+      placeholder: windows 11 24H2, build 26100.1
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: how does memphis run?
+      options:
+        - next to the windows desktop
+        - as my shell, instead of the windows desktop
+    validations:
+      required: true
+  - type: input
+    id: screens
+    attributes:
+      label: your screens
+      description: how many, their size and scaling. only if it's about windows or how something looks
+      placeholder: 2560x1440 at 125%, and 1920x1080 at 100%
+  - type: input
+    id: program
+    attributes:
+      label: which game or program?
+      description: only if it happens with a certain one
+  - type: textarea
+    id: files
+    attributes:
+      label: config or update log
+      description: "`%APPDATA%\\memphis\\config.kdl`, or `%LOCALAPPDATA%\\memphis\\update.log` if it's about updates. check that there's nothing private in it"
+      render: text
