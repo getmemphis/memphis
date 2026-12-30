@@ -52,27 +52,12 @@ fn contrast_theme() -> Theme {
 		// Windows stores them as 0xBBGGRR.
 		(c & 0xff) << 16 | c & 0xff00 | c >> 16 & 0xff
 	};
-	let (back, text) = (color(COLOR_WINDOW), color(COLOR_WINDOWTEXT));
-	let (action, on_action) = (color(COLOR_HIGHLIGHT), color(COLOR_HIGHLIGHTTEXT));
-	Theme {
-		window: back,
-		card: back,
-		text,
-		text_muted: text,
-		outline: text,
-		action,
-		on_action,
-		accent: text,
-		focus: action,
-		danger: text,
-		on_danger: back,
-		line: text,
-		active: back,
-		border: text,
-		mark: text,
-		mark_on_action: on_action,
-		plain_icons: true,
-	}
+	Theme::contrast(
+		color(COLOR_WINDOW),
+		color(COLOR_WINDOWTEXT),
+		color(COLOR_HIGHLIGHT),
+		color(COLOR_HIGHLIGHTTEXT),
+	)
 }
 
 fn number(key: PCWSTR, name: PCWSTR) -> Option<u32> {

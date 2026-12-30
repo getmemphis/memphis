@@ -69,9 +69,44 @@ pub const DARK: Theme = Theme {
 	plain_icons: false,
 };
 
+impl Theme {
+	/// From the four colors of a contrast theme.
+	pub fn contrast(back: u32, text: u32, action: u32, on_action: u32) -> Self {
+		Self {
+			window: back,
+			card: back,
+			text,
+			text_muted: text,
+			outline: text,
+			action,
+			on_action,
+			accent: text,
+			focus: action,
+			danger: text,
+			on_danger: back,
+			line: text,
+			active: back,
+			border: text,
+			mark: text,
+			mark_on_action: on_action,
+			plain_icons: true,
+		}
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn contrast_themes_only_use_their_own_colors() {
+		let t = Theme::contrast(1, 2, 3, 4);
+		assert_eq!((t.window, t.card, t.on_danger, t.active), (1, 1, 1, 1));
+		assert_eq!((t.text, t.text_muted, t.line, t.mark), (2, 2, 2, 2));
+		assert_eq!((t.action, t.focus), (3, 3));
+		assert_eq!((t.on_action, t.mark_on_action), (4, 4));
+		assert!(t.plain_icons);
+	}
 
 	/// The table in section 8 of the design language.
 	fn documented(name: &str) -> (u32, u32) {

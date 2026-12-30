@@ -2,6 +2,7 @@
 #![cfg(windows)]
 
 mod canvas;
+pub mod preview;
 mod settings;
 mod window;
 

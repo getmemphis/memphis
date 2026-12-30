@@ -1,4 +1,4 @@
-use std::ptr;
+use std::{ptr, slice};
 
 use windows::{
 	Win32::{
@@ -11,7 +11,7 @@ use windows::{
 };
 
 use crate::{
-	canvas::{Canvas, Tools},
+	canvas::{Canvas, Image, Tools},
 	settings::text_scale,
 };
 
@@ -46,6 +46,18 @@ impl Screen {
 			area: info.rcMonitor,
 			scale: dpi as f32 / 96.0 * text_scale(),
 		})
+	}
+
+	/// One that doesn't exist, for previews.
+	pub fn pretend(width: i32, height: i32, scale: f32) -> Self {
+		Self {
+			area: RECT {
+				right: width,
+				bottom: height,
+				..Default::default()
+			},
+			scale,
+		}
 	}
 
 	pub fn scale(&self) -> f32 {
@@ -176,6 +188,37 @@ impl Panel {
 	}
 }
 
+/// Draws without a window.
+pub(crate) struct Pictures(Drawing);
+
+impl Pictures {
+	/// Loads the fonts, which is slow. Keep it for all pictures.
+	pub fn new() -> Result<Self> {
+		Ok(Self(Drawing::new()?))
+	}
+
+	pub fn draw(&mut self, size: Size, scale: f32, draw: impl FnOnce(&Canvas)) -> Result<Image> {
+		let pixels = SIZE {
+			cx: (size.w * scale).ceil() as i32,
+			cy: (size.h * scale).ceil() as i32,
+		};
+		self.0.draw(pixels, scale, draw)?;
+		let picture = self.0.picture.as_ref().expect("just drawn");
+		let length = pixels.cx as usize * pixels.cy as usize * 4;
+		// SAFETY: 32 bits per pixel, so rows have no padding. The bitmap lives
+		// as long as the picture, and GdiFlush waits until it is finished.
+		let bytes = unsafe {
+			let _ = GdiFlush();
+			slice::from_raw_parts(picture.bits, length).to_vec()
+		};
+		Ok(Image {
+			width: pixels.cx as u32,
+			height: pixels.cy as u32,
+			pixels: bytes,
+		})
+	}
+}
+
 /// Gives memory that was freed back to Windows, which keeps it otherwise.
 fn return_memory() {
 	// HEAP_OPTIMIZE_RESOURCES_INFORMATION: version 1, no flags.
@@ -247,6 +290,7 @@ impl Drawing {
 struct Picture {
 	dc: HDC,
 	bitmap: HBITMAP,
+	bits: *const u8,
 	size: SIZE,
 }
 
@@ -271,7 +315,12 @@ impl Picture {
 			let bitmap = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0)?;
 			let dc = CreateCompatibleDC(None);
 			SelectObject(dc, bitmap.into());
-			Ok(Self { dc, bitmap, size })
+			Ok(Self {
+				dc,
+				bitmap,
+				bits: bits.cast(),
+				size,
+			})
 		}
 	}
 }
