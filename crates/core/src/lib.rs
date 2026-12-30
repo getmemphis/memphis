@@ -5,6 +5,7 @@ pub mod config;
 pub mod crash;
 pub mod desktop;
 pub mod geometry;
+pub mod launcher;
 pub mod manifest;
 pub mod parking;
 mod retry;
