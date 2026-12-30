@@ -7,7 +7,7 @@
 set -euo pipefail
 
 # Oldest memphis.exe this release works with, see STUB_VERSION in the stub.
-min_stub=1
+min_stub=2
 target=x86_64-pc-windows-gnu
 
 out=$(realpath -m "${1:?usage: tools/package.sh <outdir>}")

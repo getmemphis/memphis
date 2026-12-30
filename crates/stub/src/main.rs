@@ -1,20 +1,22 @@
 //! memphis.exe: runs the current version and goes back to the previous one
-//! if it keeps crashing. Updates never replace this program.
+//! if it keeps crashing. As the shell, it opens the Windows desktop when it
+//! can't go on. Updates never replace this program.
 #![windows_subsystem = "windows"]
 
 use std::{
-	env, fs,
-	process::{Command, ExitCode},
+	env, fs, mem,
+	process::{self, Command, ExitCode},
 	ptr,
-	time::Instant,
+	time::{Duration, Instant},
 };
 
 use memphis_core::{
 	Version,
 	crash::{CrashCounter, is_crash},
+	shell::{Args, Next, SHELL, SIGN_IN, Setting, WATCH, after_exit, setting},
 	state::State,
 };
-use memphis_win::{claim_single_instance, wide};
+use memphis_win::{claim_single_instance, shell, wide};
 use windows_sys::Win32::{
 	System::Threading::SetProcessShutdownParameters,
 	UI::WindowsAndMessaging::{
@@ -23,28 +25,51 @@ use windows_sys::Win32::{
 };
 
 /// Raise this when a release needs something only a newer memphis.exe has.
-const STUB_VERSION: u32 = 1;
+const STUB_VERSION: u32 = 2;
 
 /// Windows ends programs with a higher level first; the default is 0x280.
 const SHUTDOWN_LEVEL: u32 = 0x3ff;
 
+/// How long the last window manager gets to put the windows back.
+const HANDOVER: Duration = Duration::from_secs(5);
+
 fn main() -> ExitCode {
+	let args = Args::parse(env::args().skip(1));
+	if let Some(process) = args.again {
+		shell::wait_for(process, HANDOVER);
+	}
 	if !claim_single_instance("Local\\memphis-stub") {
 		return ExitCode::SUCCESS;
 	}
 	// Go before the window manager at logoff, so nothing restarts it.
 	// SAFETY: takes no pointers.
 	unsafe { SetProcessShutdownParameters(SHUTDOWN_LEVEL, 0) };
-	match run() {
-		Ok(()) => ExitCode::SUCCESS,
-		Err(message) => {
-			show_error(&message);
-			ExitCode::FAILURE
-		}
+	let Err(message) = run(&args) else {
+		return ExitCode::SUCCESS;
+	};
+	if !args.shell {
+		show_error(&message);
+	} else if back_to_explorer() {
+		show_error(&format!(
+			"{message}\n\nWindows uses its own desktop again. You can turn memphis back on in its launcher."
+		));
+	} else {
+		// The last resort, since it closes everything.
+		let _ = shell::sign_out();
 	}
+	ExitCode::FAILURE
 }
 
-fn run() -> Result<(), String> {
+/// Makes explorer the shell again, now and for the next sign-in.
+fn back_to_explorer() -> bool {
+	let exe = env::current_exe().unwrap_or_default();
+	if setting(shell::read().as_deref(), &exe.to_string_lossy()) == Setting::On {
+		let _ = shell::remove();
+	}
+	shell::open_explorer()
+}
+
+fn run(args: &Args) -> Result<(), String> {
 	let exe = env::current_exe().map_err(|e| e.to_string())?;
 	let root = exe.parent().ok_or("memphis.exe has no folder")?;
 	let state = State::new(root);
@@ -58,21 +83,36 @@ fn run() -> Result<(), String> {
 
 	let started = Instant::now();
 	let mut crashes = CrashCounter::new();
+	let mut signing_in = args.shell && args.again.is_none();
 	loop {
-		let status = command(&state, version, "memphis-wm.exe").status();
+		let mut wm = command(&state, version, "memphis-wm.exe");
+		wm.args([WATCH, &process::id().to_string()]);
+		if args.shell {
+			wm.arg(SHELL);
+		}
+		if mem::take(&mut signing_in) {
+			wm.arg(SIGN_IN);
+		}
+		let code = wm.status().ok().and_then(|s| s.code());
 		// SAFETY: takes no pointers.
 		let shutting_down = unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) } != 0;
-		if !is_crash(status.ok().and_then(|s| s.code()), shutting_down) {
-			return Ok(());
-		}
-		if crashes.record(started.elapsed()) {
-			version = state
-				.roll_back()
-				.map_err(|e| format!("memphis {version} keeps crashing: {e}"))?
-				.ok_or(format!(
-					"memphis {version} keeps crashing and there is no older version to go back to."
-				))?;
-			crashes = CrashCounter::new();
+		let too_often = is_crash(code, shutting_down) && crashes.record(started.elapsed());
+		match after_exit(code, shutting_down, args.shell, too_often) {
+			Next::End => return Ok(()),
+			Next::OpenExplorer => {
+				shell::open_explorer();
+				return Ok(());
+			}
+			Next::StartAgain => (),
+			Next::RollBack => {
+				version = state
+					.roll_back()
+					.map_err(|e| format!("memphis {version} keeps crashing: {e}"))?
+					.ok_or(format!(
+						"memphis {version} keeps crashing and there is no older version to go back to."
+					))?;
+				crashes = CrashCounter::new();
+			}
 		}
 	}
 }
