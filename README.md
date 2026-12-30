@@ -6,6 +6,8 @@ the plan: tiling windows, workspaces, a launcher and a little bar, all from the 
 
 **it's early!** right now memphis tiles your windows next to the normal windows desktop and keeps itself up to date. the launcher and the bar come later, and it doesn't replace your shell yet.
 
+it's been tested in a virtual machine so far, so real games and a second monitor are still uncharted. if something acts up there, [tell us](https://github.com/0x00ACAB/memphis/issues)!
+
 ## how it works
 
 your windows sit side by side in one long strip that scrolls. new ones open to the right of the one you're using, and nothing gets squished to make room. every monitor has nine workspaces, each with its own strip.
