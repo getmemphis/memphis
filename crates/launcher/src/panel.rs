@@ -90,7 +90,7 @@ impl Layout {
 		}
 	}
 
-	fn row(&self, row: usize) -> Rect {
+	pub fn row(&self, row: usize) -> Rect {
 		Rect {
 			x: 9.0,
 			y: HEADER + row as f32 * ROW,
@@ -99,7 +99,7 @@ impl Layout {
 		}
 	}
 
-	fn text(&self) -> Rect {
+	pub fn text(&self) -> Rect {
 		Rect {
 			x: TEXT_LEFT,
 			y: 1.0,

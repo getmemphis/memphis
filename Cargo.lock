@@ -197,6 +197,7 @@ dependencies = [
  "memphis-core",
  "memphis-ui",
  "windows",
+ "windows-core",
 ]
 
 [[package]]

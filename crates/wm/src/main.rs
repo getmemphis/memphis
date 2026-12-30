@@ -4,6 +4,7 @@
 mod config_file;
 mod events;
 mod hotkeys;
+mod launcher;
 mod manager;
 mod shell;
 mod windows;
@@ -23,6 +24,7 @@ use windows_sys::Win32::{
 
 use config_file::ConfigFile;
 use hotkeys::Hotkeys;
+use launcher::Launcher;
 use manager::Manager;
 
 /// Checks whether windows ended up where they should.
@@ -38,6 +40,7 @@ const RELOAD_TRIES: u32 = 10;
 struct App {
 	manager: Manager,
 	hotkeys: Option<Hotkeys>,
+	launcher: Launcher,
 	file: ConfigFile,
 	failed_reads: u32,
 	/// The timer for `VERIFY_TIMER` is running.
@@ -107,6 +110,7 @@ unsafe fn run() -> bool {
 		APP.set(Some(App {
 			manager: Manager::new(config),
 			hotkeys: None,
+			launcher: Launcher::new(window),
 			file: ConfigFile::open(),
 			failed_reads: 0,
 			checking: false,
@@ -135,15 +139,27 @@ unsafe fn message_loop(window: HWND) {
 				TranslateMessage(&message);
 				DispatchMessageW(&message);
 			}
-			let changed = APP.with_borrow(|app| app.as_ref()?.file.changed_event());
+			let (changed, launcher) = APP.with_borrow(|app| {
+				let app = app.as_ref();
+				let changed = app.and_then(|a| a.file.changed_event());
+				(changed, app.and_then(|a| a.launcher.process()))
+			});
+			let handles: Vec<_> = changed.into_iter().chain(launcher).collect();
 			let result = MsgWaitForMultipleObjectsEx(
-				changed.is_some() as u32,
-				changed.as_ref().map_or(ptr::null(), ptr::from_ref),
+				handles.len() as u32,
+				handles.as_ptr(),
 				INFINITE,
 				QS_ALLINPUT,
 				MWMO_INPUTAVAILABLE,
 			);
-			if changed.is_some() && result == WAIT_OBJECT_0 {
+			let signaled = handles.get((result - WAIT_OBJECT_0) as usize).copied();
+			if signaled.is_some() && signaled == launcher {
+				APP.with_borrow_mut(|app| {
+					if let Some(app) = app {
+						app.launcher.ended();
+					}
+				});
+			} else if signaled.is_some() {
 				APP.with_borrow_mut(|app| {
 					if let Some(app) = app {
 						app.file.listen_again();
@@ -196,6 +212,7 @@ impl App {
 		self.hotkeys = None;
 		let (hotkeys, taken) = Hotkeys::register(window, self.manager.binds());
 		self.hotkeys = Some(hotkeys);
+		self.launcher.configure(self.manager.binds());
 		if !taken.is_empty() {
 			shell::tell(format!(
 				"Windows or another program already uses these shortcuts:\n{}\n\nYou can pick others in config.kdl.",
@@ -211,7 +228,7 @@ impl App {
 		match self.manager.run(action) {
 			Some(Request::Close(target)) => windows::close(windows::handle(target)),
 			Some(Request::Spawn(command)) => shell::spawn(command),
-			Some(Request::OpenLauncher(_)) => (),
+			Some(Request::OpenLauncher(monitor)) => self.launcher.open(monitor),
 			// Destroying it right here would call back into us.
 			Some(Request::Quit) => windows::close(window),
 			Some(Request::Focus(_)) | None => (),
@@ -271,6 +288,7 @@ unsafe extern "system" fn on_message(
 			unsafe { KillTimer(window, RELOAD_TIMER) };
 			with_app(window, |app| app.load_config(window));
 		}
+		launcher::WM_READY => with_app(window, |app| app.launcher.ready(wparam as HWND)),
 		WM_HOTKEY => with_app(window, |app| app.press(window, wparam)),
 		WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_DPICHANGED => {
 			with_app(window, |app| app.manager.refresh_system());

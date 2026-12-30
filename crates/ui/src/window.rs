@@ -4,7 +4,7 @@ use windows::{
 	Win32::{
 		Foundation::*,
 		Graphics::{Direct2D::Common::*, Direct2D::*, Dxgi::Common::*, Gdi::*},
-		System::LibraryLoader::GetModuleHandleW,
+		System::{LibraryLoader::GetModuleHandleW, Memory::*},
 		UI::{HiDpi::*, WindowsAndMessaging::*},
 	},
 	core::{HSTRING, Interface, Result},
@@ -75,9 +75,9 @@ struct Drawing {
 }
 
 impl Panel {
-	/// `class` also names the window class, `handler` gets its messages.
-	pub fn new(class: &str, handler: WNDPROC) -> Result<Self> {
-		let class = HSTRING::from(class);
+	/// `handler` gets the messages of the window.
+	pub fn new(class: &str, title: &str, handler: WNDPROC) -> Result<Self> {
+		let (class, title) = (HSTRING::from(class), HSTRING::from(title));
 		// SAFETY: every string outlives its call.
 		unsafe {
 			let instance = GetModuleHandleW(None)?.into();
@@ -91,7 +91,7 @@ impl Panel {
 			let window = CreateWindowExW(
 				WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
 				&class,
-				&class,
+				&title,
 				WS_POPUP,
 				0,
 				0,
@@ -157,11 +157,37 @@ impl Panel {
 		Ok(())
 	}
 
+	/// Asks for sizes of what is shown.
+	pub fn measure<T>(&self, ask: impl FnOnce(&Canvas) -> T) -> Option<T> {
+		let drawing = self.drawing.as_ref()?;
+		let target = drawing.target.cast().ok()?;
+		Some(ask(&Canvas {
+			target: &target,
+			tools: &drawing.tools,
+		}))
+	}
+
 	/// Also frees everything that was needed for drawing.
 	pub fn hide(&mut self) {
 		// SAFETY: our own window.
 		let _ = unsafe { ShowWindow(self.window, SW_HIDE) };
 		self.drawing = None;
+		return_memory();
+	}
+}
+
+/// Gives memory that was freed back to Windows, which keeps it otherwise.
+fn return_memory() {
+	// HEAP_OPTIMIZE_RESOURCES_INFORMATION: version 1, no flags.
+	let options = [1u32, 0];
+	// SAFETY: `options` is as big as said. Fails harmlessly.
+	unsafe {
+		let _ = HeapSetInformation(
+			None,
+			HeapOptimizeResources,
+			Some((&raw const options).cast()),
+			size_of_val(&options),
+		);
 	}
 }
 

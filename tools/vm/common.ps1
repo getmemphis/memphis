@@ -23,6 +23,8 @@ public static class U {
 	public static void Hold(int k) { Key((byte)k, false); }
 	public static void Release(int k) { Key((byte)k, true); }
 	public static void Press(params int[] keys) { foreach (var k in keys) Key((byte)k, false); System.Threading.Thread.Sleep(30); for (int i = keys.Length - 1; i >= 0; i--) Key((byte)keys[i], true); System.Threading.Thread.Sleep(120); }
+	[DllImport("user32")] static extern void mouse_event(int f, int x, int y, int d, IntPtr e);
+	public static void Click() { mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(120); }
 	[DllImport("user32")] public static extern bool RegisterHotKey(IntPtr w, int id, int m, int k);
 	[DllImport("user32")] public static extern bool UnregisterHotKey(IntPtr w, int id);
 	[DllImport("user32", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);

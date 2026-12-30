@@ -35,8 +35,8 @@ pub enum Action {
 pub enum Request {
 	Focus(WindowId),
 	Close(WindowId),
-	/// On the monitor with this id.
-	OpenLauncher(isize),
+	/// On the monitor that covers this.
+	OpenLauncher(Rect),
 	Spawn(Vec<String>),
 	Quit,
 }
@@ -464,7 +464,7 @@ impl Desktop {
 		match action {
 			Action::Spawn(command) => return Some(Request::Spawn(command.clone())),
 			Action::OpenLauncher => {
-				let monitor = self.screens[self.focused].monitor.id;
+				let monitor = self.screens[self.focused].monitor.bounds;
 				return Some(Request::OpenLauncher(monitor));
 			}
 			Action::Quit => return Some(Request::Quit),
@@ -964,7 +964,7 @@ mod tests {
 		));
 		assert!(matches!(d.apply(&Action::Quit), Some(Request::Quit)));
 		let launcher = d.apply(&Action::OpenLauncher);
-		let focused = d.screens[d.focused].monitor.id;
+		let focused = d.screens[d.focused].monitor.bounds;
 		assert!(matches!(launcher, Some(Request::OpenLauncher(m)) if m == focused));
 		let spawn = d.apply(&Action::Spawn(vec!["cmd.exe".into()]));
 		assert!(matches!(spawn, Some(Request::Spawn(s)) if s == ["cmd.exe"]));
