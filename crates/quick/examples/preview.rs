@@ -4,10 +4,14 @@
 #[allow(dead_code)]
 #[path = "../src/draw.rs"]
 mod draw;
+#[allow(dead_code)]
+#[path = "../src/draw_wifi.rs"]
+mod draw_wifi;
 
 use memphis_core::{
 	bar::{Battery, Volume},
 	quick::{Layout, List, Power, Shown, Target, Tile},
+	wifi::{Access, Auth, Found, Link, Lock, Page, Part, Saved, State, Why, merge, only_saved},
 };
 use memphis_ui::{
 	Image,
@@ -87,8 +91,138 @@ fn main() -> Result<()> {
 		.iter()
 		.map(|(name, scene)| (*name, move |look: &Look| show(look, scene)))
 		.collect();
-	let states: Vec<preview::State> = draws.iter().map(|(n, d)| (*n, d as _)).collect();
+	let mut states: Vec<preview::State> = draws.iter().map(|(n, d)| (*n, d as _)).collect();
+	let pages = wifi_pages();
+	let pages: Vec<_> = pages
+		.iter()
+		.map(|(name, page, hover, focus)| {
+			let draw = move |look: &Look| {
+				let view = page.layout();
+				let part = |p: &Option<Part>| p.map(Target::Wifi);
+				preview::draw(look, draw::size(&view.layout), |canvas| {
+					let (hover, focus) = (part(hover), part(focus));
+					draw_wifi::draw(canvas, &look.theme, page, &view, hover, focus);
+				})
+			};
+			(*name, draw)
+		})
+		.collect();
+	states.extend(pages.iter().map(|(n, d)| (*n, d as _)));
 	preview::run(&states)
+}
+
+type Scenes = Vec<(&'static str, Page, Option<Part>, Option<Part>)>;
+
+fn wifi_pages() -> Scenes {
+	let wpa = Lock::Password(Auth::Wpa2);
+	let found = |name: &str, quality, used: bool, lock| Found {
+		ssid: name.into(),
+		profile: used.then(|| name.into()),
+		quality,
+		lock,
+		connected: name == "Home 5G",
+	};
+	let saved = |profile: &str, auto| Saved {
+		profile: profile.into(),
+		auto,
+	};
+	let saved = [
+		saved("Home 5G", true),
+		saved("Home", false),
+		saved("eduroam", true),
+	];
+	let near = vec![
+		found("Home 5G", 90, true, wpa),
+		found("Home", 80, true, wpa),
+		found("eduroam", 50, true, Lock::Account),
+		found("Upstairs", 60, false, wpa),
+		found("Kebab Corner Guest", 40, false, Lock::Open),
+		found("printer-setup-4F", 10, false, wpa),
+	];
+	let state = State {
+		access: Access::Yes,
+		networks: merge(near.clone(), &saved),
+		link: Link::Internet,
+		speed: Some(412),
+	};
+	let page = |state: &State| {
+		let mut page = Page::new(true);
+		page.update(state.clone());
+		page
+	};
+	let step = |name: &str| {
+		let mut page = page(&state);
+		let at = page.state.networks.iter().position(|n| n.name == name);
+		page.press(Part::Network(at.unwrap_or(0)));
+		page
+	};
+	let upstairs = Part::Network(3);
+	let mut password = step("Upstairs");
+	password.password.insert("correct-horse-battery");
+	password.visible = true;
+	let mut wrong = step("Upstairs");
+	wrong.password.insert("correct-horse-battery");
+	wrong.press(Part::Go);
+	wrong.not_joined("Upstairs", Why::Password);
+	let mut joining = step("Upstairs");
+	joining
+		.password
+		.insert("correct-horse-battery staple and a lot more text");
+	joining.password.select_all();
+	joining.press(Part::Go);
+	let mut hidden = page(&state);
+	hidden.press(Part::Hidden);
+	let mut forget = page(&state);
+	forget.press(Part::Forget);
+	let broken = |link| {
+		let mut page = page(&State {
+			link,
+			..state.clone()
+		});
+		page.press(Part::Card);
+		page
+	};
+	let mut many = near.clone();
+	many.extend((0..12).map(|n| found(&format!("Neighbour {n}"), 50, false, wpa)));
+	let many = page(&State {
+		networks: merge(many, &saved),
+		link: Link::NoInternet,
+		..state.clone()
+	});
+	let denied = page(&State {
+		access: Access::No,
+		networks: only_saved(&saved, Some("Home 5G")),
+		..state.clone()
+	});
+	let mut old = page(&state);
+	old.state.networks[3].lock = Lock::Account;
+	old.press(upstairs);
+	vec![
+		("wifi", page(&state), Some(upstairs), None),
+		(
+			"wifi-focus",
+			page(&state),
+			Some(Part::Disconnect),
+			Some(Part::Network(4)),
+		),
+		("wifi-many", many, None, Some(Part::Card)),
+		("wifi-denied", denied, None, None),
+		("wifi-off", Page::new(false), None, Some(Part::Switch)),
+		("step-password", password, None, Some(Part::Password)),
+		("step-wrong", wrong, None, None),
+		("step-joining", joining, None, Some(Part::Password)),
+		("step-hidden", hidden, None, Some(Part::Name)),
+		(
+			"step-open",
+			step("Kebab Corner Guest"),
+			Some(Part::Go),
+			None,
+		),
+		("step-account", old, None, None),
+		("step-forget", forget, None, Some(Part::Go)),
+		("step-no-internet", broken(Link::NoInternet), None, None),
+		("step-sign-in", broken(Link::SignIn), None, None),
+	]
 }
 
 fn show(look: &Look, scene: &Scene) -> Result<Image> {

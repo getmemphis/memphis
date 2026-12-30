@@ -11,13 +11,17 @@ use windows::{
 		System::{Com::SAFEARRAY, Ole::*, Variant::*},
 		UI::{Accessibility::*, WindowsAndMessaging::*},
 	},
-	core::{BSTR, Error, IUnknown, Interface, Result, implement},
+	core::{BSTR, Error, IUnknown, Interface, PCWSTR, Result, implement},
 };
 
 /// A screen reader pressed the control with the number in `wparam`.
 pub const PRESSED: u32 = WM_APP + 32;
 /// It moved the slider with the number in `wparam` to the value in `lparam`.
 pub const MOVED: u32 = WM_APP + 33;
+
+/// It wrote something into the field with the number in `wparam`. A
+/// `Box<String>` is in `lparam`.
+pub const TYPED: u32 = WM_APP + 34;
 
 /// In pixels on the desktop.
 #[derive(Clone, Copy, Default)]
@@ -37,6 +41,10 @@ pub enum Kind {
 	Switch(bool),
 	/// 0 to 100.
 	Slider(u8),
+	/// For text, which is the status. Secret ones are only told as dots.
+	Field {
+		secret: bool,
+	},
 }
 
 pub struct Control {
@@ -67,6 +75,7 @@ thread_local! {
 	IInvokeProvider,
 	IToggleProvider,
 	IRangeValueProvider,
+	IValueProvider,
 	Agile = false
 )]
 struct Element {
@@ -170,6 +179,7 @@ impl IRawElementProviderSimple_Impl for Element_Impl {
 			(Ok(Kind::Button), UIA_InvokePatternId)
 				| (Ok(Kind::Switch(_)), UIA_TogglePatternId)
 				| (Ok(Kind::Slider(_)), UIA_RangeValuePatternId)
+				| (Ok(Kind::Field { .. }), UIA_ValuePatternId)
 		);
 		if !fits {
 			return nothing();
@@ -194,9 +204,13 @@ impl IRawElementProviderSimple_Impl for Element_Impl {
 				Kind::Text => UIA_TextControlTypeId.0,
 				Kind::Button | Kind::Switch(_) => UIA_ButtonControlTypeId.0,
 				Kind::Slider(_) => UIA_SliderControlTypeId.0,
+				Kind::Field { .. } => UIA_EditControlTypeId.0,
 			}),
 			UIA_NamePropertyId => text(&self.ask(|c| c.name.clone())?),
 			UIA_ItemStatusPropertyId => text(&self.ask(|c| c.status.clone())?),
+			UIA_IsPasswordPropertyId => {
+				VARIANT::from(self.ask(|c| c.kind == Kind::Field { secret: true })?)
+			}
 			UIA_AutomationIdPropertyId => text(&self.ask(|c| c.id.clone())?),
 			UIA_IsEnabledPropertyId => VARIANT::from(true),
 			UIA_IsKeyboardFocusablePropertyId => VARIANT::from(true),
@@ -317,6 +331,28 @@ impl IToggleProvider_Impl for Element_Impl {
 			Kind::Switch(true) => ToggleState_On,
 			_ => ToggleState_Off,
 		})
+	}
+}
+
+impl IValueProvider_Impl for Element_Impl {
+	fn SetValue(&self, value: &PCWSTR) -> Result<()> {
+		// SAFETY: Windows gives a text that ends.
+		let text = unsafe { value.to_string() }.unwrap_or_default();
+		let text = Box::into_raw(Box::new(text));
+		let sent = self.post(TYPED, text as isize);
+		if sent.is_err() {
+			// SAFETY: made above, and nobody got it.
+			drop(unsafe { Box::from_raw(text) });
+		}
+		sent
+	}
+
+	fn Value(&self) -> Result<BSTR> {
+		self.ask(|c| BSTR::from(&c.status))
+	}
+
+	fn IsReadOnly(&self) -> Result<windows::core::BOOL> {
+		Ok(false.into())
 	}
 }
 

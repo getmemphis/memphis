@@ -5,8 +5,13 @@
 
 mod app;
 mod draw;
+mod draw_wifi;
+#[cfg(feature = "pretend-wifi")]
+mod pretend;
 mod radios;
 mod system;
+#[cfg_attr(feature = "pretend-wifi", allow(dead_code))]
+mod wlan;
 
 use std::{cell::RefCell, env, process::ExitCode};
 
@@ -29,6 +34,9 @@ use app::{App, Start, Then};
 const SOUND: u32 = WM_APP + 1;
 /// A `Box<Vec<radios::State>>` is in `lparam`.
 const RADIOS: u32 = WM_APP + 2;
+
+/// A `Box<wlan::News>` is in `lparam`.
+const WIFI: u32 = WM_APP + 3;
 
 const OUTPUTS_TIMER: usize = 1;
 
@@ -212,6 +220,22 @@ unsafe extern "system" fn on_message(
 			let key = VIRTUAL_KEY(wparam.0 as u16);
 			finish(with_app(|app| app.key(key, back)).flatten());
 		}
+		WM_CHAR => {
+			with_app(|app| app.char(wparam.0 as u16));
+		}
+		WM_RBUTTONUP => {
+			with_app(|app| app.right_click(x, y));
+		}
+		access::TYPED => {
+			// SAFETY: made for this message.
+			let text = unsafe { Box::from_raw(lparam.0 as *mut String) };
+			with_app(|app| app.typed(wparam.0, &text));
+		}
+		WIFI => {
+			// SAFETY: made for this message, which only comes from our thread.
+			let news = unsafe { Box::from_raw(lparam.0 as *mut wlan::News) };
+			with_app(|app| app.wifi_news(*news));
+		}
 		access::PRESSED => finish(with_app(|app| app.pressed(wparam.0)).flatten()),
 		access::MOVED => {
 			with_app(|app| app.moved(wparam.0, lparam.0));
@@ -221,7 +245,7 @@ unsafe extern "system" fn on_message(
 		}
 		// SAFETY: straight from the message.
 		WM_INPUT => unsafe {
-			if clicked_elsewhere(lparam) {
+			if clicked_elsewhere(lparam) && with_app(|app| app.may_close()) != Some(false) {
 				PostQuitMessage(0);
 			}
 			// Frees it.
@@ -229,7 +253,9 @@ unsafe extern "system" fn on_message(
 		},
 		// SAFETY: ends the message loop of this thread.
 		WM_ACTIVATE if wparam.0 & 0xffff == WA_INACTIVE as usize => unsafe {
-			PostQuitMessage(0);
+			if with_app(|app| app.may_close()) != Some(false) {
+				PostQuitMessage(0);
+			}
 		},
 		// From the bar, or Alt+F4.
 		WM_CLOSE => finish(Some(Then::Close)),

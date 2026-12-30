@@ -15,7 +15,7 @@ use memphis_core::{
 		sum::{self, Sum},
 	},
 };
-use memphis_ui::{Panel, Rect, Screen, theme};
+use memphis_ui::{Panel, Rect, Screen, clipboard, theme};
 use windows::Win32::{
 	Foundation::{HWND, RECT},
 	Graphics::Gdi::HMONITOR,
@@ -270,7 +270,7 @@ impl App {
 
 	fn choose(&mut self, how: How) {
 		if let Sum::Result(result) = &self.sum {
-			if open::copy(self.panel.window(), result) {
+			if clipboard::copy(self.panel.window(), result) {
 				self.close(true);
 			}
 			return;
@@ -347,7 +347,7 @@ impl App {
 
 	fn copy(&self) {
 		if !self.field.selected().is_empty() {
-			open::copy(self.panel.window(), self.field.selected());
+			clipboard::copy(self.panel.window(), self.field.selected());
 		}
 	}
 
@@ -359,7 +359,7 @@ impl App {
 	}
 
 	fn paste(&mut self) {
-		if let Some(text) = open::paste(self.panel.window()) {
+		if let Some(text) = clipboard::paste(self.panel.window()) {
 			self.edit(|f| f.insert(&text));
 		}
 	}

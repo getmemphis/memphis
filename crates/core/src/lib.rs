@@ -22,6 +22,7 @@ pub mod svg;
 pub mod theme;
 pub mod update;
 pub mod version;
+pub mod wifi;
 
 #[cfg(test)]
 mod testutil;

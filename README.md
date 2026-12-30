@@ -23,7 +23,8 @@ the plan: tiling windows, workspaces, a launcher and a little bar, all from the 
 | updating itself | yes |
 | replacing the windows desktop | yes, if you're brave |
 | the bar and quick settings | yes |
-| picking a wifi network, pairing bluetooth, the tray | not yet |
+| picking a wifi network | yes |
+| pairing bluetooth, the tray | not yet |
 
 ## <img src="assets/icons/tile/snapping.svg" width="30" align="top" alt=""> how it works
 
@@ -99,7 +100,7 @@ it sits at the bottom of every monitor and shows your workspaces, your open apps
 
 click an app to go to it, click again for its next window, middle click to close it. scroll over the icons on the right to change the volume.
 
-click those icons, or press <kbd>alt</kbd> + <kbd>a</kbd>, for quick settings: volume and where the sound comes out, brightness, dark mode, wifi and bluetooth on or off, and restarting or shutting down. there's also a little cup that keeps your pc awake until you quit memphis.
+click those icons, or press <kbd>alt</kbd> + <kbd>a</kbd>, for quick settings: volume and where the sound comes out, brightness, dark mode, picking a wifi network, bluetooth on or off, and restarting or shutting down. there's also a little cup that keeps your pc awake until you quit memphis.
 
 no mouse? <kbd>alt</kbd> + <kbd>b</kbd>, then the arrow keys. <kbd>enter</kbd> opens, <kbd>delete</kbd> closes a window, <kbd>esc</kbd> goes back.
 
@@ -115,7 +116,7 @@ bar {
 
 memphis runs next to the normal desktop until you say otherwise. to sign in straight into memphis, open the launcher and type `:use`. no taskbar, no start menu, and no admin rights needed. it only changes your own account.
 
-there's no tray yet, and no way to pick a wifi network or pair bluetooth things, so maybe wait for those if you'd miss them.
+there's no tray yet, and no way to pair bluetooth things, so maybe wait for those if you'd miss them.
 
 - apps that start with windows still do, minus the ones you switched off in task manager. what didn't start is in `autostart.log`
 - if memphis crashes it comes right back, with your windows where they were. if it keeps crashing, the windows desktop opens instead and your game keeps running

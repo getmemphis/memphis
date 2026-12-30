@@ -4,6 +4,7 @@
 pub mod access;
 mod ask;
 mod canvas;
+pub mod clipboard;
 mod icon;
 pub mod power;
 pub mod power_events;

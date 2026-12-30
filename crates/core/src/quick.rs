@@ -1,5 +1,7 @@
 //! Where everything is in quick settings. All sizes are pixels at 100% scaling.
 
+use crate::wifi::Part;
+
 /// Messages to the bar, above `WM_APP`. The window of quick settings, or 0 when
 /// it closes, is in `wparam`.
 pub const OPENED: u32 = 0x8000 + 10;
@@ -13,6 +15,8 @@ pub const MOST_HEIGHT: f32 = 660.0;
 const LEFT: f32 = 17.0;
 const INNER: f32 = WIDTH - 2.0 * LEFT;
 const TILE: (f32, f32) = (175.0, 60.0);
+/// The part of a tile that opens its page.
+pub const OPEN: f32 = 38.0;
 const TILE_GAP: f32 = 8.0;
 const ROW: f32 = 40.0;
 /// Between the parts of the panel.
@@ -52,6 +56,10 @@ impl Power {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
 	Tile(Tile),
+	/// Opens the page of a tile.
+	Open(Tile),
+	/// On the page for Wi-Fi.
+	Wifi(Part),
 	Volume,
 	/// Opens and closes the list of outputs.
 	Outputs,
@@ -141,7 +149,12 @@ impl Layout {
 		for (at, tile) in shown.tiles.iter().enumerate() {
 			let x = LEFT + (at % 2) as f32 * (TILE.0 + TILE_GAP);
 			let top = y + (at / 2) as f32 * (TILE.1 + TILE_GAP);
-			add(Target::Tile(*tile), x, top, TILE.0, TILE.1);
+			// Only this one has a page.
+			let page = if *tile == Tile::Wifi { OPEN } else { 0.0 };
+			add(Target::Tile(*tile), x, top, TILE.0 - page, TILE.1);
+			if page > 0.0 {
+				add(Target::Open(*tile), x + TILE.0 - page, top, page, TILE.1);
+			}
 		}
 		let rows = shown.tiles.len().div_ceil(2) as f32;
 		if rows > 0.0 {
@@ -333,8 +346,10 @@ mod tests {
 		let wifi = Target::Tile(Tile::Wifi);
 		let bluetooth = Target::Tile(Tile::Bluetooth);
 		let awake = Target::Tile(Tile::StayAwake);
-		assert_eq!(go(wifi, Way::Right), Some(bluetooth));
-		assert_eq!(go(bluetooth, Way::Left), Some(wifi));
+		let open = Target::Open(Tile::Wifi);
+		assert_eq!(go(wifi, Way::Right), Some(open));
+		assert_eq!(go(open, Way::Right), Some(bluetooth));
+		assert_eq!(go(open, Way::Left), Some(wifi));
 		assert_eq!(go(wifi, Way::Left), None);
 		assert_eq!(go(wifi, Way::Up), None);
 		assert_eq!(go(bluetooth, Way::Down), Some(awake));

@@ -6,7 +6,6 @@ use std::{sync::mpsc, thread};
 use memphis_core::quick::Tile;
 use windows::{
 	Devices::Radios::{Radio, RadioAccessStatus, RadioKind, RadioState},
-	Networking::Connectivity::{NetworkConnectivityLevel, NetworkInformation},
 	Win32::{
 		Foundation::*,
 		System::Com::{COINIT_MULTITHREADED, CoInitializeEx},
@@ -15,7 +14,7 @@ use windows::{
 	core::Result,
 };
 
-use crate::RADIOS;
+use crate::{RADIOS, wlan};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct State {
@@ -43,6 +42,15 @@ pub fn watch(window: HWND) -> mpsc::Sender<(Tile, bool)> {
 
 fn post(window: isize, refused: Option<Tile>) {
 	let mut states = read().unwrap_or_default();
+	#[cfg(feature = "pretend-wifi")]
+	states.insert(
+		0,
+		State {
+			tile: Tile::Wifi,
+			on: true,
+			detail: "On".into(),
+		},
+	);
 	for state in &mut states {
 		if refused == Some(state.tile) {
 			state.detail = "Windows won't allow it".into();
@@ -78,7 +86,10 @@ fn radios() -> Result<Vec<(Tile, Radio)>> {
 fn read() -> Result<Vec<State>> {
 	let states = radios()?.into_iter().map(|(tile, radio)| {
 		let on = radio.State()? == RadioState::On;
-		let network = (on && tile == Tile::Wifi).then(network_name).flatten();
+		let network = (on && tile == Tile::Wifi)
+			.then(wlan::used)
+			.flatten()
+			.map(|u| u.0);
 		let detail = network.unwrap_or_else(|| if on { "On" } else { "Off" }.into());
 		Ok(State { tile, on, detail })
 	});
@@ -95,15 +106,4 @@ fn switch(tile: Tile, on: bool) -> Result<bool> {
 		}
 	}
 	Ok(false)
-}
-
-/// Of the Wi-Fi in use.
-fn network_name() -> Option<String> {
-	let profiles = NetworkInformation::GetConnectionProfiles().ok()?;
-	let used = profiles.into_iter().find(|p| {
-		let level = p.GetNetworkConnectivityLevel();
-		p.IsWlanConnectionProfile().unwrap_or(false)
-			&& level.is_ok_and(|l| l != NetworkConnectivityLevel::None)
-	});
-	Some(used?.ProfileName().ok()?.to_string_lossy())
 }

@@ -46,6 +46,13 @@ before you start: keep a second way in (another account, or a usb stick with win
 
 - [ ] the switches in quick settings turn them on and off, and what they show in flight mode
 - [ ] the bar shows the right signal, and when there is no connection
+- [ ] opening the wifi page the first time: windows asks for location, and saying yes shows the networks nearby
+- [ ] the same with memphis as the shell, and what happens after saying no
+- [ ] joining with a password, and a wrong one says so without leaving the network behind
+- [ ] joining an open network, a hidden one and one with wpa3
+- [ ] disconnect, joining a saved one again, and forgetting it
+- [ ] a network with a sign-in page (train, cafe, hotel) says so and opens the page
+- [ ] a router without internet says so
 
 ## memphis as the shell
 

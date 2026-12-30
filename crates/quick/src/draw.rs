@@ -4,7 +4,7 @@ use memphis_core::{
 	bar::{Battery, Volume},
 	quick::{Area, Layout, List, Power, Target, Tile, WIDTH, battery_text},
 	svg::{self, Shape},
-	theme::{INK, PINK, Theme, YELLOW},
+	theme::{DARK, INK, LIGHT, PINK, Theme, YELLOW},
 };
 use memphis_ui::{
 	Align, Canvas, Font, Rect, Size,
@@ -73,33 +73,7 @@ pub fn size(layout: &Layout) -> Size {
 impl View<'_> {
 	pub fn draw(&self, canvas: &Canvas) {
 		let theme = &self.theme;
-		let card = Rect {
-			x: 0.0,
-			y: 0.0,
-			w: WIDTH,
-			h: self.layout.height,
-		};
-		if !theme.plain_icons {
-			let shadow = Rect {
-				x: SHADOW,
-				y: SHADOW,
-				..card
-			};
-			canvas.fill_rounded(shadow, CORNER, INK);
-		}
-		// The footer has another color, but shares the corners of the card.
-		canvas.fill_rounded(card, CORNER, theme.window);
-		let footer = self.layout.footer;
-		let top = Rect { h: footer, ..card };
-		canvas.clipped(top, || canvas.fill_rounded(card, CORNER, theme.card));
-		let line = Rect {
-			x: 1.0,
-			y: footer,
-			w: WIDTH - 2.0,
-			h: 1.0,
-		};
-		canvas.fill(line, theme.line);
-		canvas.outline_rounded(card, CORNER, 1.0, theme.border);
+		frame(canvas, theme, self.layout.height, Some(self.layout.footer));
 		self.draw_battery(canvas);
 
 		for place in &self.layout.places {
@@ -111,6 +85,31 @@ impl View<'_> {
 						self.draw_tile(canvas, at, view, hover);
 					}
 				}
+				Target::Open(tile) => {
+					let on = self.tiles.iter().any(|t| t.tile == tile && t.on);
+					let color = if on { theme.on_action } else { theme.text };
+					let line = Rect {
+						y: at.y + 10.0,
+						w: 1.0,
+						h: at.h - 20.0,
+						..at
+					};
+					// The action color of the other theme is just different enough.
+					let between = match (on, theme.plain_icons) {
+						(true, true) => theme.on_action,
+						(true, false) if theme.action == DARK.action => LIGHT.action,
+						(true, false) => DARK.action,
+						_ => theme.line,
+					};
+					canvas.fill(line, between);
+					if hover {
+						canvas.outline_rounded(grown(at, -3.0), 9.0, 1.0, color);
+					}
+					let arrow = line_shape("M6 3L11 8L6 13");
+					canvas.line_icon(&[arrow], (at.x + 9.0, at.y + 20.0), 21.0, color, None);
+				}
+				// They have a page of their own.
+				Target::Wifi(_) => (),
 				Target::Volume => {
 					if let Some(volume) = self.volume {
 						let (icon, percent) = match volume.muted {
@@ -172,6 +171,15 @@ impl View<'_> {
 
 	fn draw_tile(&self, canvas: &Canvas, at: Rect, view: &TileView, hover: bool) {
 		let theme = &self.theme;
+		// Below the part that opens the page.
+		let page = self
+			.layout
+			.area(Target::Open(view.tile))
+			.map_or(0.0, |a| a.w);
+		let whole = Rect {
+			w: at.w + page,
+			..at
+		};
 		let (back, edge, text, note, fill) = match view.on {
 			true => (
 				theme.action,
@@ -188,8 +196,8 @@ impl View<'_> {
 				theme.accent,
 			),
 		};
-		canvas.fill_rounded(at, 12.0, back);
-		canvas.outline_rounded(at, 12.0, 1.0, edge);
+		canvas.fill_rounded(whole, 12.0, back);
+		canvas.outline_rounded(whole, 12.0, 1.0, edge);
 		if hover && (view.on || theme.plain_icons) {
 			canvas.outline_rounded(grown(at, -3.0), 9.0, 1.0, text);
 		}
@@ -331,7 +339,42 @@ impl View<'_> {
 	}
 }
 
-fn line_shape(path: &str) -> Shape {
+/// The card with its shadow. The footer has another color.
+pub fn frame(canvas: &Canvas, theme: &Theme, height: f32, footer: Option<f32>) {
+	let card = Rect {
+		x: 0.0,
+		y: 0.0,
+		w: WIDTH,
+		h: height,
+	};
+	if !theme.plain_icons {
+		let shadow = Rect {
+			x: SHADOW,
+			y: SHADOW,
+			..card
+		};
+		canvas.fill_rounded(shadow, CORNER, INK);
+	}
+	match footer {
+		None => canvas.fill_rounded(card, CORNER, theme.card),
+		Some(footer) => {
+			// Both share the corners of the card.
+			canvas.fill_rounded(card, CORNER, theme.window);
+			let top = Rect { h: footer, ..card };
+			canvas.clipped(top, || canvas.fill_rounded(card, CORNER, theme.card));
+			let line = Rect {
+				x: 1.0,
+				y: footer,
+				w: WIDTH - 2.0,
+				h: 1.0,
+			};
+			canvas.fill(line, theme.line);
+		}
+	}
+	canvas.outline_rounded(card, CORNER, 1.0, theme.border);
+}
+
+pub fn line_shape(path: &str) -> Shape {
 	Shape {
 		path: svg::path(path).expect("a valid path"),
 		offset: (0.0, 0.0),
@@ -340,7 +383,7 @@ fn line_shape(path: &str) -> Shape {
 	}
 }
 
-fn rect(area: Area) -> Rect {
+pub fn rect(area: Area) -> Rect {
 	Rect {
 		x: area.x,
 		y: area.y,
@@ -349,7 +392,7 @@ fn rect(area: Area) -> Rect {
 	}
 }
 
-fn grown(at: Rect, by: f32) -> Rect {
+pub fn grown(at: Rect, by: f32) -> Rect {
 	Rect {
 		x: at.x - by,
 		y: at.y - by,
