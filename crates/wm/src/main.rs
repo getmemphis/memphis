@@ -1,28 +1,49 @@
 //! memphis-wm.exe: tiles windows in scrolling columns.
 #![windows_subsystem = "windows"]
 
+mod config_file;
 mod events;
+mod hotkeys;
 mod manager;
+mod shell;
 mod windows;
 
 use std::{cell::RefCell, mem, panic, process::ExitCode, ptr};
 
-use memphis_core::config::{Config, DEFAULT};
+use memphis_core::{
+	config::{Config, DEFAULT},
+	desktop::Request,
+};
 use memphis_win::{claim_single_instance, wide};
 use windows_sys::Win32::{
-	Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-	System::LibraryLoader::GetModuleHandleW,
+	Foundation::{HWND, LPARAM, LRESULT, WAIT_OBJECT_0, WPARAM},
+	System::{LibraryLoader::GetModuleHandleW, Threading::INFINITE},
 	UI::{HiDpi::*, WindowsAndMessaging::*},
 };
 
+use config_file::ConfigFile;
+use hotkeys::Hotkeys;
 use manager::Manager;
 
 /// Checks whether windows ended up where they should.
 const VERIFY_TIMER: usize = 1;
 const VERIFY_AFTER_MS: u32 = 150;
 
+/// Reads the config once nothing has written to it for a moment.
+const RELOAD_TIMER: usize = 2;
+const RELOAD_AFTER_MS: u32 = 200;
+/// Editors can keep the file locked or missing for a while.
+const RELOAD_TRIES: u32 = 10;
+
+struct App {
+	manager: Manager,
+	hotkeys: Option<Hotkeys>,
+	file: ConfigFile,
+	failed_reads: u32,
+}
+
 thread_local! {
-	static MANAGER: RefCell<Option<Manager>> = const { RefCell::new(None) };
+	static APP: RefCell<Option<App>> = const { RefCell::new(None) };
 }
 
 fn main() -> ExitCode {
@@ -81,32 +102,132 @@ unsafe fn run() -> bool {
 
 		let config = Config::parse(DEFAULT).expect("the default config is valid");
 		events::listen(window);
-		MANAGER.set(Some(Manager::new(config)));
-		with_manager(window, Manager::adopt_all);
+		APP.set(Some(App {
+			manager: Manager::new(config),
+			hotkeys: None,
+			file: ConfigFile::open(),
+			failed_reads: 0,
+		}));
+		with_app(window, |app| {
+			app.load_config(window);
+			app.manager.adopt_all();
+		});
 
-		let mut message = mem::zeroed();
-		while GetMessageW(&mut message, ptr::null_mut(), 0, 0) > 0 {
-			TranslateMessage(&message);
-			DispatchMessageW(&message);
-		}
+		message_loop(window);
 		manager::rescue();
+		// Gives the shortcuts back.
+		APP.set(None);
 		true
 	}
 }
 
+unsafe fn message_loop(window: HWND) {
+	unsafe {
+		let mut message = mem::zeroed();
+		loop {
+			while PeekMessageW(&mut message, ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+				if message.message == WM_QUIT {
+					return;
+				}
+				TranslateMessage(&message);
+				DispatchMessageW(&message);
+			}
+			let changed = APP.with_borrow(|app| app.as_ref()?.file.changed_event());
+			let result = MsgWaitForMultipleObjectsEx(
+				changed.is_some() as u32,
+				changed.as_ref().map_or(ptr::null(), ptr::from_ref),
+				INFINITE,
+				QS_ALLINPUT,
+				MWMO_INPUTAVAILABLE,
+			);
+			if changed.is_some() && result == WAIT_OBJECT_0 {
+				APP.with_borrow_mut(|app| {
+					if let Some(app) = app {
+						app.file.listen_again();
+						app.failed_reads = 0;
+					}
+				});
+				SetTimer(window, RELOAD_TIMER, RELOAD_AFTER_MS, None);
+			}
+		}
+	}
+}
+
+impl App {
+	/// Applies the config file if it changed and has no mistakes.
+	fn load_config(&mut self, window: HWND) {
+		let text = match self.file.read() {
+			Ok(Some(text)) => text,
+			Ok(None) => return,
+			Err(_) => {
+				self.failed_reads += 1;
+				if self.failed_reads < RELOAD_TRIES {
+					// SAFETY: a timer on our own window.
+					unsafe { SetTimer(window, RELOAD_TIMER, RELOAD_AFTER_MS, None) };
+				} else if self.hotkeys.is_none() {
+					self.use_shortcuts(window);
+				}
+				return;
+			}
+		};
+		match Config::parse(&text) {
+			Ok(config) => {
+				shell::close_message();
+				self.manager.configure(config);
+				self.use_shortcuts(window);
+			}
+			Err(e) => {
+				shell::tell(format!(
+					"There is a mistake in line {} of config.kdl:\n{}\n\nThe last good settings stay active.",
+					e.line, e.message
+				));
+				if self.hotkeys.is_none() {
+					self.use_shortcuts(window);
+				}
+			}
+		}
+	}
+
+	fn use_shortcuts(&mut self, window: HWND) {
+		// The old ones have to go first, or they'd be in the way.
+		self.hotkeys = None;
+		let (hotkeys, taken) = Hotkeys::register(window, self.manager.binds());
+		self.hotkeys = Some(hotkeys);
+		if !taken.is_empty() {
+			shell::tell(format!(
+				"Windows or another program already uses these shortcuts:\n{}\n\nYou can pick others in config.kdl.",
+				taken.join("\n")
+			));
+		}
+	}
+
+	fn press(&mut self, window: HWND, id: usize) {
+		let Some(action) = self.hotkeys.as_ref().and_then(|h| h.action(id)) else {
+			return;
+		};
+		match self.manager.run(action) {
+			Some(Request::Close(target)) => windows::close(windows::handle(target)),
+			Some(Request::Spawn(command)) => shell::spawn(command),
+			// Destroying it right here would call back into us.
+			Some(Request::Quit) => windows::close(window),
+			Some(Request::Focus(_)) | None => (),
+		}
+	}
+}
+
 /// Runs `change`, then lays everything out once.
-fn with_manager(window: HWND, change: impl FnOnce(&mut Manager)) {
-	let moved = MANAGER.with(|cell| {
+fn with_app(window: HWND, change: impl FnOnce(&mut App)) {
+	let moved = APP.with(|cell| {
 		// Windows may call back into us in the middle of a change. Whatever
 		// that was about is covered by the check after the timer.
 		let Ok(mut slot) = cell.try_borrow_mut() else {
 			return true;
 		};
-		let Some(manager) = slot.as_mut() else {
+		let Some(app) = slot.as_mut() else {
 			return false;
 		};
-		change(manager);
-		manager.lay_out()
+		change(app);
+		app.manager.lay_out()
 	});
 	if moved {
 		// SAFETY: a timer on our own window; setting it again restarts it.
@@ -123,15 +244,21 @@ unsafe extern "system" fn on_message(
 	match message {
 		events::WM_EVENTS => {
 			let events = events::take();
-			with_manager(window, |m| m.handle(&events));
+			with_app(window, |app| app.manager.handle(&events));
 		}
 		WM_TIMER if wparam == VERIFY_TIMER => {
 			// SAFETY: our own window and timer.
 			unsafe { KillTimer(window, VERIFY_TIMER) };
-			with_manager(window, Manager::verify);
+			with_app(window, |app| app.manager.verify());
 		}
+		WM_TIMER if wparam == RELOAD_TIMER => {
+			// SAFETY: our own window and timer.
+			unsafe { KillTimer(window, RELOAD_TIMER) };
+			with_app(window, |app| app.load_config(window));
+		}
+		WM_HOTKEY => with_app(window, |app| app.press(window, wparam)),
 		WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_DPICHANGED => {
-			with_manager(window, Manager::refresh_system);
+			with_app(window, |app| app.manager.refresh_system());
 		}
 		// SAFETY: ends the message loop of this thread.
 		WM_DESTROY => unsafe { PostQuitMessage(0) },

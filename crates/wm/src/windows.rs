@@ -162,13 +162,16 @@ unsafe fn is_elevated(process: HANDLE) -> Option<bool> {
 	}
 }
 
-/// The program's file name, or `None` if Windows doesn't let us move its
-/// windows, because it runs as admin and we don't.
+/// The program's file name. `None` for ourselves, and if Windows doesn't let us
+/// move its windows, because it runs as admin and we don't.
 fn program(window: HWND) -> Option<String> {
 	// SAFETY: the handle opened here is valid until it is closed.
 	unsafe {
 		let mut pid = 0;
 		GetWindowThreadProcessId(window, &mut pid);
+		if pid == GetCurrentProcessId() {
+			return None;
+		}
 		let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
 		if process.is_null() {
 			return None;
@@ -274,6 +277,11 @@ pub fn foreground() -> HWND {
 	unsafe { GetForegroundWindow() }
 }
 
+pub fn is_desktop(window: HWND) -> bool {
+	// SAFETY: takes nothing.
+	window.is_null() || window == unsafe { GetShellWindow() }
+}
+
 /// Gives a window the keyboard, or the desktop if there is none.
 pub fn focus(window: Option<HWND>) {
 	// SAFETY: these accept any handle; `nothing` is a valid mouse input that
@@ -291,6 +299,11 @@ pub fn focus(window: Option<HWND>) {
 			SetForegroundWindow(window);
 		}
 	}
+}
+
+pub fn close(window: HWND) {
+	// SAFETY: accepts any handle.
+	unsafe { PostMessageW(window, WM_CLOSE, 0, 0) };
 }
 
 pub fn set_border(window: HWND, color: Option<COLORREF>) {

@@ -1,14 +1,14 @@
 //! Keeps the desktop model and the real windows in agreement.
 
-use std::{cell::RefCell, collections::HashMap};
+use std::{cell::RefCell, collections::HashMap, ptr};
 
 use memphis_core::{
-	config::Config,
-	desktop::{Action, Desktop, Placement},
+	config::{Bind, Config},
+	desktop::{Action, Desktop, Placement, Request},
 	geometry::{Rect, WindowId},
 	parking::Monitor,
 };
-use windows_sys::Win32::Foundation::COLORREF;
+use windows_sys::Win32::Foundation::{COLORREF, HWND};
 
 use crate::{
 	events::{Event, Follow},
@@ -53,6 +53,8 @@ pub struct Manager {
 	bordered: Option<WindowId>,
 	color: COLORREF,
 	follow: Follow,
+	/// What had the keyboard when we last looked.
+	foreground: HWND,
 }
 
 impl Manager {
@@ -67,6 +69,7 @@ impl Manager {
 			bordered: None,
 			color: 0,
 			follow: Follow::nothing(),
+			foreground: ptr::null_mut(),
 		};
 		manager.refresh_system();
 		manager
@@ -77,7 +80,7 @@ impl Manager {
 		for window in windows::all().into_iter().rev() {
 			self.adopt(id(window));
 		}
-		self.sync_focus();
+		self.sync_focus(true);
 	}
 
 	/// Monitors, taskbar, scaling or theme changed.
@@ -95,10 +98,11 @@ impl Manager {
 
 	pub fn handle(&mut self, events: &[Event]) {
 		let focused = self.desktop.focused();
+		let mut opened = false;
 		for event in events {
 			match *event {
 				Event::Gone(window) => self.forget_if_gone(window),
-				Event::Shown(window) => self.adopt(window),
+				Event::Shown(window) => opened |= self.adopt(window),
 				Event::DragStarted(window) => self.dragged = Some(window),
 				Event::DragEnded(window) => {
 					self.dragged = None;
@@ -117,7 +121,7 @@ impl Manager {
 				return;
 			}
 		}
-		self.sync_focus();
+		self.sync_focus(opened);
 	}
 
 	/// Checks where windows ended up. Ones that refuse a size keep their own.
@@ -127,6 +131,24 @@ impl Manager {
 				self.check(window);
 			}
 		}
+	}
+
+	pub fn run(&mut self, action: &Action) -> Option<Request> {
+		let request = self.desktop.apply(action)?;
+		if let Request::Focus(_) = request {
+			self.focus_model();
+			return None;
+		}
+		Some(request)
+	}
+
+	pub fn binds(&self) -> &[Bind] {
+		&self.config.binds
+	}
+
+	pub fn configure(&mut self, config: Config) {
+		self.desktop.configure(config.gaps, config.new_window);
+		self.config = config;
 	}
 
 	/// Sends every window where it belongs. Returns whether any had to move.
@@ -162,12 +184,13 @@ impl Manager {
 		moved
 	}
 
-	fn adopt(&mut self, window: WindowId) {
+	/// Returns whether this window is new and wanted.
+	fn adopt(&mut self, window: WindowId) -> bool {
 		if self.desktop.manages(window) {
-			return;
+			return false;
 		}
 		let Some(found) = windows::describe(handle(window)) else {
-			return;
+			return false;
 		};
 		let floats =
 			self.config.floats(&found.info) || !found.has_title_bar && !found.info.resizable;
@@ -177,6 +200,7 @@ impl Manager {
 			self.desktop.window_resized(window, found.rect);
 		}
 		self.check_fullscreen(window);
+		true
 	}
 
 	fn forget_if_gone(&mut self, window: WindowId) {
@@ -190,12 +214,19 @@ impl Manager {
 		}
 	}
 
-	/// Follows the window that really has the keyboard.
-	fn sync_focus(&mut self) {
+	/// Follows the window that really has the keyboard, once it changes. If
+	/// a window `opened` without getting it, it gets it now.
+	fn sync_focus(&mut self, opened: bool) {
 		let window = windows::foreground();
 		self.follow.switch_to(window);
 		self.adopt(id(window));
-		if self.desktop.focused() != Some(id(window)) {
+		let on_desktop = windows::is_desktop(window);
+		let in_game = !on_desktop && windows::is_fullscreen(window, &self.monitors);
+		let changed = window != self.foreground;
+		if opened && !in_game && (on_desktop || !changed) {
+			self.focus_model();
+		} else if opened || changed {
+			self.foreground = window;
 			self.desktop.window_focused(id(window));
 		}
 	}
@@ -203,6 +234,9 @@ impl Manager {
 	/// Gives the keyboard to the window the model says.
 	fn focus_model(&mut self) {
 		windows::focus(self.desktop.focused().map(handle));
+		// Can still be the old one, which must not count as a new choice.
+		self.foreground = windows::foreground();
+		self.follow.switch_to(self.foreground);
 	}
 
 	fn check(&mut self, window: WindowId) {

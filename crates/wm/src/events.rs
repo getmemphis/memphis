@@ -108,31 +108,30 @@ pub fn listen(target: HWND) {
 /// also report every mouse move, even in games.
 pub struct Follow {
 	hook: HWINEVENTHOOK,
-	thread: u32,
+	window: HWND,
 }
 
 impl Follow {
 	pub const fn nothing() -> Self {
 		Self {
 			hook: ptr::null_mut(),
-			thread: 0,
+			window: ptr::null_mut(),
 		}
 	}
 
 	pub fn switch_to(&mut self, window: HWND) {
-		// SAFETY: accepts any handle.
-		let thread = unsafe { GetWindowThreadProcessId(window, ptr::null_mut()) };
-		if thread == self.thread {
+		if window == self.window {
 			return;
 		}
 		if !self.hook.is_null() {
 			// SAFETY: this hook was set by us and is removed once.
 			unsafe { UnhookWinEvent(self.hook) };
 		}
-		self.thread = thread;
-		self.hook = match thread {
+		self.window = window;
+		// SAFETY: accepts any handle.
+		self.hook = match unsafe { GetWindowThreadProcessId(window, ptr::null_mut()) } {
 			0 => ptr::null_mut(),
-			_ => hook(
+			thread => hook(
 				EVENT_OBJECT_LOCATIONCHANGE,
 				EVENT_OBJECT_LOCATIONCHANGE,
 				thread,
