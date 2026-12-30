@@ -5,16 +5,23 @@ use std::{
 	path::{Path, PathBuf},
 };
 
+use memphis_core::theme::DARK;
 use memphis_core::{
 	setup::{self, NoPoint, Options, Report, Step},
 	shell::command_line,
 	version::Version,
 };
+use memphis_ui::theme as ui_theme;
 use memphis_win::{
 	registry::{self, Root, Value},
 	shell,
 };
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+use windows::Win32::{
+	System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
+	UI::WindowsAndMessaging::{
+		SPI_SETCURSORS, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+	},
+};
 
 use crate::{point, system};
 
@@ -22,6 +29,27 @@ include!(concat!(env!("OUT_DIR"), "/files.rs"));
 
 pub const VERSION: &str = env!("SETUP_VERSION");
 const STUB: &str = "memphis.exe";
+const CURSOR_KEY: &str = r"Control Panel\Cursors";
+const CURSOR_SCHEME_KEY: &str = r"Control Panel\Cursors\Schemes";
+const CURSORS: &[(&str, &str)] = &[
+	("arrow.cur", "Arrow"),
+	("help.cur", "Help"),
+	("working.ani", "AppStarting"),
+	("wait.ani", "Wait"),
+	("precise.cur", "Crosshair"),
+	("text.cur", "IBeam"),
+	("pen.cur", "NWPen"),
+	("no.cur", "No"),
+	("size-ns.cur", "SizeNS"),
+	("size-we.cur", "SizeWE"),
+	("size-nwse.cur", "SizeNWSE"),
+	("size-nesw.cur", "SizeNESW"),
+	("move.cur", "SizeAll"),
+	("up.cur", "UpArrow"),
+	("hand.cur", "Hand"),
+	("place.cur", "Pin"),
+	("person.cur", "Person"),
+];
 
 pub struct Install {
 	pub folder: PathBuf,
@@ -80,6 +108,113 @@ impl Undo {
 	}
 }
 
+fn refresh_cursors() {
+	// SAFETY: no buffers are passed, and Windows reloads the current scheme.
+	let _ = unsafe {
+		SystemParametersInfoW(
+			SPI_SETCURSORS,
+			0,
+			None,
+			SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+		)
+	};
+}
+
+fn install_cursors(folder: &Path, dark: bool, files: &[(&str, &[u8])]) -> io::Result<bool> {
+	let theme = if dark { "dark" } else { "light" };
+	let cursor_folder = folder.join("cursors").join(theme);
+	fs::create_dir_all(&cursor_folder)?;
+
+	let mut installed = false;
+	let mut paths = Vec::new();
+	for (name, windows_name) in CURSORS {
+		let package_name = format!("cursor-{theme}-{name}");
+		if let Some((_, data)) = files
+			.iter()
+			.find(|(file, _)| *file == package_name.as_str())
+		{
+			let path = cursor_folder.join(name);
+			fs::write(&path, data)?;
+			let path = path.to_string_lossy().into_owned();
+			paths.push((*windows_name, path));
+			installed = true;
+		}
+		let flat = folder.join(package_name);
+		let _ = fs::remove_file(flat);
+	}
+	if !installed {
+		return Ok(false);
+	}
+
+	let scheme_name = format!("memphis {theme}");
+	let scheme = paths
+		.iter()
+		.map(|(_, path)| path.as_str())
+		.collect::<Vec<_>>()
+		.join(",");
+	registry::write(
+		Root::User,
+		CURSOR_SCHEME_KEY,
+		&scheme_name,
+		&Value::Text(scheme),
+	)?;
+	let scheme_source = registry::read(Root::User, CURSOR_KEY, "Scheme Source");
+	registry::write(
+		Root::User,
+		CURSOR_KEY,
+		"Scheme Source",
+		&Value::Text(scheme_name.clone()),
+	)?;
+	registry::write(
+		Root::User,
+		system::APPS,
+		"CursorBeforeSchemeSource",
+		&scheme_source.map_or_else(|| Value::Text(String::new()), |value| value),
+	)?;
+	for (windows_name, path) in paths {
+		let backup_name = format!("CursorBefore{windows_name}");
+		let old = registry::read(Root::User, CURSOR_KEY, windows_name);
+		registry::write(
+			Root::User,
+			system::APPS,
+			&backup_name,
+			&old.map_or_else(|| Value::Text(String::new()), |value| value),
+		)?;
+		registry::write(Root::User, CURSOR_KEY, windows_name, &Value::Text(path))?;
+	}
+	refresh_cursors();
+	Ok(true)
+}
+
+fn restore_cursors(folder: &Path) -> io::Result<()> {
+	if let Some(Value::Text(path)) =
+		registry::read(Root::User, system::APPS, "CursorBeforeSchemeSource")
+	{
+		if path.is_empty() {
+			let _ = registry::remove(Root::User, CURSOR_KEY, "Scheme Source");
+		} else {
+			registry::write(Root::User, CURSOR_KEY, "Scheme Source", &Value::Text(path))?;
+		}
+		let _ = registry::remove(Root::User, system::APPS, "CursorBeforeSchemeSource");
+	}
+	let _ = registry::remove(Root::User, CURSOR_SCHEME_KEY, "memphis light");
+	let _ = registry::remove(Root::User, CURSOR_SCHEME_KEY, "memphis dark");
+	for (_, windows_name) in CURSORS {
+		let backup_name = format!("CursorBefore{windows_name}");
+		if let Some(Value::Text(path)) = registry::read(Root::User, system::APPS, &backup_name) {
+			if path.is_empty() {
+				let _ = registry::remove(Root::User, CURSOR_KEY, windows_name);
+			} else {
+				registry::write(Root::User, CURSOR_KEY, windows_name, &Value::Text(path))?;
+			}
+			let _ = registry::remove(Root::User, system::APPS, &backup_name);
+		}
+	}
+	let _ = fs::remove_dir_all(folder.join("cursors"));
+	refresh_cursors();
+	Ok(())
+}
+
 pub fn install(plan: &Install, report: Report) -> Result<(), Problem> {
 	// SAFETY: a plain COM call, for the shortcut.
 	let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
@@ -119,6 +254,12 @@ pub fn install(plan: &Install, report: Report) -> Result<(), Problem> {
 				let setup = fs::read(std::env::current_exe()?)?;
 				let mut report = |text: &str, done: f32| say(text, 0.2 + 0.6 * done).is_ok();
 				let new = setup::install_files(folder, version, stub, &setup, &files, &mut report)?;
+				let dark = ui_theme().window == DARK.window;
+				if let Err(error) = install_cursors(folder, dark, &files) {
+					return Err(Problem::Failed(format!(
+						"Couldn’t install cursors: {error}"
+					)));
+				}
 				installed = Some(new);
 			}
 			Step::Register => {
@@ -215,6 +356,8 @@ pub fn uninstall(folder: &Path, keep_settings: bool, report: Report) -> Result<(
 	if system::is_shell(folder) {
 		shell::remove()?;
 	}
+	restore_cursors(folder)
+		.map_err(|error| Problem::Failed(format!("Couldn’t restore Windows cursors: {error}")))?;
 	if !system::close(folder) {
 		return Err(Problem::Failed(
 			"memphis is still open and didn’t close. Close it yourself, then try again.".into(),
