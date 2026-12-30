@@ -295,6 +295,12 @@ impl Desktop {
 		self.games.contains(&window)
 	}
 
+	/// Whether this window is in a workspace that is on screen.
+	pub fn is_shown(&self, window: WindowId) -> bool {
+		self.find(window)
+			.is_some_and(|(screen, workspace)| self.screens[screen].active == workspace)
+	}
+
 	pub fn manages(&self, window: WindowId) -> bool {
 		self.find(window).is_some()
 	}
@@ -635,8 +641,10 @@ mod tests {
 		d.window_resized(7, moved);
 		d.apply(&Action::FocusWorkspace(2));
 		assert!(at(&mut d, 7).parked);
+		assert!(!d.is_shown(7));
 		d.apply(&Action::FocusWorkspace(1));
 		assert_eq!(at(&mut d, 7).rect, moved);
+		assert!(d.is_shown(7) && !d.is_shown(99));
 		assert_eq!(d.focused(), Some(7));
 	}
 

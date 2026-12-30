@@ -6,6 +6,9 @@ use crate::geometry::Rect;
 /// How far parked windows stay away from any screen, for shadows and borders.
 const DISTANCE: i32 = 50;
 
+/// Rounding can leave this much of a scrolled away column on screen.
+const SLIVER: i32 = 2;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Monitor {
 	/// Stays the same while the monitor is plugged in.
@@ -22,7 +25,9 @@ pub fn settle(target: Rect, home: &Monitor, all: &[Monitor]) -> (Rect, bool) {
 	let spills = all
 		.iter()
 		.any(|m| m.id != home.id && m.bounds.intersects(&target));
-	if spills || !target.intersects(&home.bounds) {
+	let b = &home.bounds;
+	let shown = target.right().min(b.right()) - target.x.max(b.x);
+	if spills || shown <= SLIVER || !target.intersects(b) {
 		(park(target, home, all), true)
 	} else {
 		(target, false)
@@ -123,6 +128,14 @@ mod tests {
 			assert!(parked, "{x}");
 			assert_eq!((rect.w, rect.h), (945, 1020));
 		}
+	}
+
+	#[test]
+	fn slivers_from_rounding_are_parked() {
+		let all = main_and(None);
+		assert!(settle(Rect::new(-944, 10, 945, 1020), &all[0], &all).1);
+		assert!(settle(Rect::new(1918, 10, 945, 1020), &all[0], &all).1);
+		assert!(!settle(Rect::new(-942, 10, 945, 1020), &all[0], &all).1);
 	}
 
 	#[test]
