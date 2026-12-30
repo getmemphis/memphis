@@ -52,6 +52,7 @@ if (-not (Test-Path $win)) {
 using System; using System.Drawing; using System.Windows.Forms; using System.Runtime.InteropServices;
 static class P {
 	[DllImport("user32")] static extern bool SetProcessDpiAwarenessContext(IntPtr c);
+	[DllImport("user32", CharSet = CharSet.Unicode)] static extern bool ShutdownBlockReasonCreate(IntPtr w, string s);
 	[STAThread] static void Main(string[] a) {
 		SetProcessDpiAwarenessContext((IntPtr)(-4));
 		var f = new Form { Text = a[0], Width = int.Parse(a[2]), Height = 400, StartPosition = FormStartPosition.Manual, Location = new Point(60, 60), AutoScaleMode = AutoScaleMode.None };
@@ -62,6 +63,7 @@ static class P {
 		if (a[1] == "slow" || a[1] == "slowmax") f.Shown += (s, e) => { f.Refresh(); System.Threading.Thread.Sleep(1200); };
 		if (a[1] == "slowmax") f.WindowState = FormWindowState.Maximized;
 		if (a[1] == "grow") { f.FormBorderStyle = FormBorderStyle.FixedSingle; var t = new Timer { Interval = 2500, Enabled = true }; t.Tick += (s, e) => { t.Stop(); f.Size = new Size(f.Width + 90, f.Height + 60); }; }
+		if (a[1] == "block") { f.Shown += (s, e) => ShutdownBlockReasonCreate(f.Handle, "not saved"); f.FormClosing += (s, e) => e.Cancel = e.CloseReason == CloseReason.WindowsShutDown; }
 		if (a[1] == "text") {
 			var box = new TextBox { Multiline = true, Dock = DockStyle.Fill };
 			box.TextChanged += (s, e) => f.Text = "typed " + box.Text;

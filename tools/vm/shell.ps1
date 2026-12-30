@@ -1,6 +1,6 @@
 # Checks memphis as the shell on real Windows. Every phase but "clean" expects
 # a fresh sign-in, so restart in between, in this order:
-#   install, on, crash, quit, again, off, plain, clean
+#   install, on, crash, unsaved, alone, again, quit, again, off, plain, clean
 #   install, broken, rolled-back, stuck, recovered, refuse, clean
 # -Good and -Bad are extracted packages, the bad one has to crash on start.
 param([string]$Phase, [string]$Good = "$env:TEMP\mc-good", [string]$Bad = "$env:TEMP\mc-bad", [string]$Only = '*')
@@ -95,9 +95,28 @@ switch ($Phase) {
 			Truly 'taskbar opened' (-not (Taskbar)); Truly "ran again: $(Ran)" ((Ran) -eq 'plain spaces startup variable')
 		}
 	}
+	alone {
+		$early = {
+			Until 'everything runs' 30 { All-Run }; $wm = Pid-Of memphis-wm; Stop-Process -Id $wm -Force
+			Until 'new window manager' 10 { (Pid-Of memphis-wm) -and (Pid-Of memphis-wm) -ne $wm }; Start-Sleep 1
+			$script:old = Pid-Of memphis; Stop-Process -Id $old -Force; Start-Sleep 1
+		}
+		Check 'alone: a young window manager gets memphis.exe back later' { & $early; Until 'memphis.exe is back' 30 { (All-Run) -and (Pid-Of memphis) -ne $old }; Truly 'taskbar opened' (-not (Taskbar)) }
+		Check 'alone: quitting without memphis.exe opens explorer' { & $early; [U]::Press(0x12, 0x10, 0x45); Until 'taskbar opens' 30 { Taskbar }; Shell-Is $ours }
+	}
+	unsaved {
+		Check 'unsaved: asks before signing out, and no means no' {
+			Until 'everything runs' 15 { All-Run }; Open fine | Out-Null; Open unsaved block | Out-Null
+			Power 0x12 'sign'; Until "asks, but [$([U]::Message())]" 10 { [U]::Message() -like '*unsaved*anyway*' }
+			Truly "asks about [$([U]::Message())]" ([U]::Message() -notlike '*fine*')
+			[U]::Press(0x0D); Until 'question closes' 5 { -not [U]::Message() }; Start-Sleep 5
+			Truly 'windows are gone' ([U]::Find('unsaved') -ne [IntPtr]::Zero -and [U]::Find('fine') -ne [IntPtr]::Zero); Truly 'memphis ended' (All-Run)
+		}
+	}
 	quit {
 		Check 'quit: opens explorer and keeps the setting' {
-			Until 'everything runs' 15 { All-Run }; Start-Sleep 1
+			Until 'everything runs' 15 { All-Run }; Start-Process C:\Users
+			Until 'folder opens' 10 { [U]::FindWindow('CabinetWClass', [NullString]::Value) -ne [IntPtr]::Zero }; Start-Sleep 1
 			[U]::Press(0x12, 0x10, 0x45); Until 'taskbar opens' 30 { Taskbar }; Until 'memphis ends' 5 { -not (Pid-Of memphis) }
 			Shell-Is $ours
 		}
@@ -118,13 +137,13 @@ switch ($Phase) {
 		Check 'recovered: explorer opens and says why' { Until 'taskbar opens' 40 { Taskbar }; Shell-Is $null; Message-Says 'keeps crashing' }
 	}
 	refuse {
-		foreach ($case in @(@{ name = 'comma'; folder = "$env:LOCALAPPDATA\memphis, check"; before = $null; says = 'comma' }, @{ name = 'another shell'; folder = $root; before = 'other.exe'; says = 'other.exe' })) {
+		foreach ($case in @(@{ name = 'comma'; folder = "$env:LOCALAPPDATA\memphis, check"; before = $null; says = 'comma' }, @{ name = 'another shell'; folder = $root; before = 'other.exe'; says = 'other.exe'; after = 'other.exe' }, @{ name = 'its old folder is fine'; folder = $root; before = '"C:\nope\memphis.exe" --shell'; says = 'from the next sign-in on'; after = $ours }, @{ name = 'explorer is fine'; folder = $root; before = 'explorer.exe'; says = 'from the next sign-in on'; after = $ours })) {
 			Check "refuse: $($case.name)" {
 				$old = $root; $script:root = $case.folder
 				try {
 					Copy-Item "$Good\memphis.exe" (New-Item -ItemType Directory -Force $root); Use $goodVersion $Good
 					if ($case.before) { Set-ItemProperty $winlogon Shell $case.before }
-					Start-Process "$root\memphis.exe"; Power 0x12 use; Message-Says $case.says; Shell-Is $case.before
+					Start-Process "$root\memphis.exe"; Power 0x12 use; Message-Says $case.says; Shell-Is $case.after
 				} finally {
 					Remove-ItemProperty $winlogon Shell -EA 0
 					[U]::Press(0x12, 0x10, 0x45); Start-Sleep 2; Get-Process memphis* | Stop-Process -Force
