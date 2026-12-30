@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 
 use memphis_core::{
-	bar::{self, App as Group, Command, HEIGHT, MARGIN, Place, Screen, State, Status, Target},
+	bar::{self, App as Group, Command, HEIGHT, MARGIN, Place, Screen, State, Status, Tab, Target},
 	geometry::{Rect, WindowId},
 };
-use memphis_ui::{Panel, Size, theme};
+use memphis_ui::{Panel, Size, access, theme};
 use windows::Win32::{
 	Foundation::HWND,
 	UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
@@ -49,6 +49,8 @@ struct Bar {
 	places: Vec<Place>,
 	groups: Vec<Group>,
 	hover: Option<Target>,
+	/// Has the keyboard.
+	focus: Option<Target>,
 	/// Where explorer lets it go, as top and bottom.
 	space: Option<(i32, i32)>,
 	bounds: Rect,
@@ -72,6 +74,7 @@ impl Bar {
 			places: Vec::new(),
 			groups: Vec::new(),
 			hover: None,
+			focus: None,
 			space: None,
 			bounds: Rect::default(),
 			scale: 1.0,
@@ -83,6 +86,7 @@ impl Bar {
 	}
 
 	fn close(self) {
+		access::hidden(self.panel.window());
 		if self.space.is_some() {
 			appbar::release(self.panel.window());
 		}
@@ -162,7 +166,8 @@ impl App {
 		};
 		let scale = screen.dpi as f32 / 96.0;
 		if screen.covered {
-			bar.hover = None;
+			(bar.hover, bar.focus) = (None, None);
+			access::hidden(bar.panel.window());
 			if bar.panel.is_shown() {
 				bar.panel.hide();
 			}
@@ -174,6 +179,14 @@ impl App {
 		}
 		(bar.bounds, bar.scale) = (screen.bounds, scale);
 		bar.groups = groups(screen, &self.programs);
+		// What it was on can be gone.
+		bar.focus = bar.focus.map(|focus| match focus {
+			Target::App(app) if app >= bar.groups.len() => Target::Workspace(screen.active),
+			Target::Workspace(n) if screen.workspaces().iter().all(|(tab, _)| *tab != n) => {
+				Target::Workspace(screen.active)
+			}
+			other => other,
+		});
 
 		let pixels = (36.0 * scale).ceil() as i32;
 		for group in &bar.groups {
@@ -194,7 +207,7 @@ impl App {
 			time: &self.clock.time,
 			date: &self.clock.date,
 			hover: bar.hover,
-			focus: None,
+			focus: bar.focus,
 		};
 		let margin = MARGIN * screen.dpi as i32 / 96;
 		let bottom = bar
@@ -214,6 +227,38 @@ impl App {
 			places = view.places(canvas, size.w);
 		});
 		bar.places = places;
+		let controls = (bar.places.iter())
+			.map(|p| {
+				let (id, name, status) = describe(p.target, screen, &apps, &bar.groups);
+				let (name, can_press) = match p.target {
+					Target::Status => (self.status.describe(), false),
+					Target::Clock => (format!("{} {}", self.clock.time, self.clock.date), false),
+					Target::More(_) => (name, false),
+					_ => (name, true),
+				};
+				access::Control {
+					id,
+					name,
+					status,
+					can_press,
+					place: access::Place {
+						left: f64::from(place.0) + f64::from(p.x * scale),
+						top: f64::from(place.1),
+						width: f64::from(p.w * scale),
+						height: f64::from(size.h * scale),
+					},
+				}
+			})
+			.collect();
+		let focus = (bar.focus).and_then(|f| bar.places.iter().position(|p| p.target == f));
+		access::show(
+			bar.panel.window(),
+			access::Content {
+				name: "Bar".into(),
+				controls,
+				focus,
+			},
+		);
 		// SAFETY: a timer on our own window. Setting it again starts it over.
 		unsafe { SetTimer(Some(self.window), REST_TIMER, REST_AFTER_MS, None) };
 	}
@@ -264,8 +309,23 @@ impl App {
 	}
 
 	pub fn clicked(&mut self, window: HWND, x: i32) -> Option<Command> {
+		let target = self.find(window)?.1.target(x)?;
+		self.press(window, target)
+	}
+
+	pub fn middle_clicked(&mut self, window: HWND, x: i32) -> Option<Command> {
+		let target = self.find(window)?.1.target(x)?;
+		self.close_window(window, target)
+	}
+
+	/// From a screen reader, with the number of the control.
+	pub fn pressed(&mut self, window: HWND, control: usize) -> Option<Command> {
+		let target = self.find(window)?.1.places.get(control)?.target;
+		self.press(window, target)
+	}
+
+	fn press(&mut self, window: HWND, target: Target) -> Option<Command> {
 		let (at, bar) = self.find(window)?;
-		let target = bar.target(x)?;
 		let app = match target {
 			Target::App(app) => bar.groups.get(app).cloned(),
 			_ => None,
@@ -279,15 +339,71 @@ impl App {
 		}
 	}
 
-	pub fn middle_clicked(&mut self, window: HWND, x: i32) -> Option<Command> {
+	fn close_window(&mut self, window: HWND, target: Target) -> Option<Command> {
 		let (at, bar) = self.find(window)?;
-		let Target::App(app) = bar.target(x)? else {
+		let Target::App(app) = target else {
 			return None;
 		};
 		let app = bar.groups.get(app)?.clone();
 		let focused = app.windows.iter().find(|w| w.focused).map(|w| w.id);
 		let active = self.state.screens[at].active;
 		focused.or(app.next(active)).map(Command::Close)
+	}
+
+	/// Returns the window that should get the keyboard.
+	pub fn focus(&mut self, monitor: isize) -> Option<HWND> {
+		let at = self.state.screens.iter().position(|s| s.id == monitor)?;
+		let active = self.state.screens[at].active;
+		let bar = self.bars.get_mut(&monitor)?;
+		if !bar.panel.is_shown() {
+			return None;
+		}
+		bar.focus = Some(Target::Workspace(active));
+		let window = bar.panel.window();
+		self.draw(at);
+		Some(window)
+	}
+
+	pub fn unfocus(&mut self, window: HWND) {
+		if let Some((at, bar)) = self.find(window)
+			&& bar.focus.take().is_some()
+		{
+			self.draw(at);
+		}
+	}
+
+	/// `back` is whether Shift is held.
+	pub fn key(&mut self, window: HWND, key: VIRTUAL_KEY, back: bool) -> Option<Command> {
+		let (at, bar) = self.find(window)?;
+		if key == VK_ESCAPE {
+			// There may be no window that takes the keyboard.
+			bar.focus = None;
+			self.draw(at);
+			return Some(Command::Leave);
+		}
+		let focus = bar.focus?;
+		let to = match key {
+			VK_LEFT => bar::neighbour(&bar.places, focus, false),
+			VK_RIGHT => bar::neighbour(&bar.places, focus, true),
+			VK_TAB => bar::neighbour(&bar.places, focus, !back),
+			VK_HOME => bar.places.first().map(|p| p.target),
+			VK_END => bar.places.last().map(|p| p.target),
+			VK_RETURN | VK_SPACE => return self.press(window, focus),
+			VK_DELETE => return self.close_window(window, focus),
+			VK_UP | VK_DOWN if focus == Target::Status => {
+				let step = if key == VK_UP {
+					VOLUME_STEP
+				} else {
+					-VOLUME_STEP
+				};
+				self.watcher.change_volume(step);
+				return None;
+			}
+			_ => return None,
+		};
+		bar.focus = to;
+		self.draw(at);
+		None
 	}
 
 	pub fn wheel(&mut self, window: HWND, delta: i16) {
@@ -345,6 +461,44 @@ impl App {
 			bar.close();
 		}
 	}
+}
+
+/// Id, name and status for screen readers.
+fn describe(
+	target: Target,
+	screen: &Screen,
+	apps: &[AppView],
+	groups: &[Group],
+) -> (String, String, String) {
+	let (id, name, status) = match target {
+		Target::Launcher => ("launcher".into(), "Launcher".into(), ""),
+		Target::Workspace(n) => {
+			let tab = screen
+				.workspaces()
+				.iter()
+				.find(|(tab, _)| *tab == n)
+				.map(|t| t.1);
+			let status = match tab {
+				Some(Tab::Active) => "active",
+				Some(Tab::Empty) => "empty",
+				_ => "",
+			};
+			(format!("workspace-{n}"), format!("Workspace {n}"), status)
+		}
+		Target::App(at) => {
+			let name = match (apps[at].name, groups[at].windows.len()) {
+				("", _) => "Unknown app".into(),
+				(name, 1) => name.into(),
+				(name, count) => format!("{name}, {count} windows"),
+			};
+			let status = if apps[at].focused { "in front" } else { "" };
+			(format!("app-{}", groups[at].name), name, status)
+		}
+		Target::More(count) => ("more".into(), format!("{count} more apps"), ""),
+		Target::Status => ("status".into(), String::new(), ""),
+		Target::Clock => ("clock".into(), String::new(), ""),
+	};
+	(id, name, status.into())
 }
 
 fn groups(screen: &Screen, programs: &HashMap<WindowId, String>) -> Vec<Group> {

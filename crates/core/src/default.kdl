@@ -45,6 +45,8 @@ bar {
 // as AltGr, which types letters on many keyboards.
 binds {
 	Mod+D { open-launcher; }
+	// Arrow keys move, Enter opens, Delete closes a window, Escape goes back.
+	Mod+B { focus-bar; }
 	Mod+T { spawn "powershell.exe"; }
 
 	Mod+Q { close-window; }

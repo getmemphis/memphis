@@ -7,6 +7,7 @@ use std::{
 };
 
 use memphis_core::{
+	bar::scaled_dpi,
 	config::WindowInfo,
 	geometry::{Rect, WindowId},
 	parking::Monitor,
@@ -391,19 +392,31 @@ pub fn set_border(window: HWND, color: Option<COLORREF>) {
 }
 
 pub fn uses_light_theme() -> bool {
-	let mut value = 1u32;
+	let key = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+	setting(key, "AppsUseLightTheme") != Some(0)
+}
+
+/// The scaling of the bar on this monitor.
+pub fn bar_dpi(dpi: u32, bounds: &Rect) -> u32 {
+	let percent = setting(r"Software\Microsoft\Accessibility", "TextScaleFactor");
+	scaled_dpi(dpi, percent.unwrap_or(100), bounds.w)
+}
+
+/// A number in the user's part of the registry.
+fn setting(key: &str, name: &str) -> Option<u32> {
+	let mut value = 0u32;
 	let mut size = size_of::<u32>() as u32;
 	// SAFETY: both names are NUL-terminated and `value` holds a DWORD.
-	unsafe {
+	let result = unsafe {
 		RegGetValueW(
 			HKEY_CURRENT_USER,
-			wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize").as_ptr(),
-			wide("AppsUseLightTheme").as_ptr(),
+			wide(key).as_ptr(),
+			wide(name).as_ptr(),
 			RRF_RT_REG_DWORD,
 			ptr::null_mut(),
 			(&raw mut value).cast(),
 			&mut size,
-		);
-	}
-	value != 0
+		)
+	};
+	(result == 0).then_some(value)
 }

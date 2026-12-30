@@ -13,12 +13,15 @@ mod status;
 use std::{cell::RefCell, env, process::ExitCode};
 
 use memphis_core::bar::{Command, State};
-use memphis_ui::Panel;
+use memphis_ui::{Panel, access};
 use windows::{
 	Win32::{
 		Foundation::*,
 		System::{Com::*, DataExchange::COPYDATASTRUCT, Threading::*},
-		UI::{Controls::WM_MOUSELEAVE, HiDpi::*, WindowsAndMessaging::*},
+		UI::{
+			Accessibility::UiaRootObjectId, Controls::WM_MOUSELEAVE, HiDpi::*,
+			Input::KeyboardAndMouse::*, WindowsAndMessaging::*,
+		},
 	},
 	core::Result,
 };
@@ -33,6 +36,8 @@ const ICONS: u32 = WM_APP + 3;
 const STATUS: u32 = WM_APP + 4;
 /// From explorer, about the space the bar takes.
 const APPBAR: u32 = WM_APP + 5;
+/// From the wm: the bar on the monitor in `lparam` gets the keyboard.
+const FOCUS: u32 = WM_APP + 6;
 
 const CLOCK_TIMER: usize = 1;
 const REST_TIMER: usize = 2;
@@ -187,6 +192,12 @@ unsafe extern "system" fn on_message(
 			let taken = with_app(|app| app.update(wparam.0, state));
 			return LRESULT(taken.unwrap_or(false).into());
 		}
+		FOCUS => {
+			if let Some(bar) = with_app(|app| app.focus(lparam.0)).flatten() {
+				// SAFETY: our own window. The wm allowed it.
+				let _ = unsafe { SetForegroundWindow(bar) };
+			}
+		}
 		ICONS => {
 			with_app(|app| app.icons_arrived());
 		}
@@ -242,6 +253,27 @@ pub unsafe extern "system" fn on_bar_message(
 			if let Some(command) = with_app(|app| app.middle_clicked(window, x)).flatten() {
 				tell_wm(command);
 			}
+		}
+		WM_KEYDOWN => {
+			// SAFETY: always works.
+			let back = unsafe { GetKeyState(i32::from(VK_SHIFT.0)) } < 0;
+			let key = VIRTUAL_KEY(wparam.0 as u16);
+			if let Some(command) = with_app(|app| app.key(window, key, back)).flatten() {
+				tell_wm(command);
+			}
+		}
+		// Alt+F4 while it has the keyboard.
+		WM_CLOSE => (),
+		WM_KILLFOCUS => {
+			with_app(|app| app.unfocus(window));
+		}
+		access::PRESSED => {
+			if let Some(command) = with_app(|app| app.pressed(window, wparam.0)).flatten() {
+				tell_wm(command);
+			}
+		}
+		WM_GETOBJECT if lparam.0 as i32 == UiaRootObjectId => {
+			return access::provide(window, wparam, lparam);
 		}
 		WM_MOUSEWHEEL => {
 			with_app(|app| app.wheel(window, (wparam.0 >> 16) as i16));

@@ -14,6 +14,7 @@ pub const WORKSPACES: u8 = 9;
 pub enum Action {
 	Spawn(Vec<String>),
 	OpenLauncher,
+	FocusBar,
 	CloseWindow,
 	FullscreenWindow,
 	MaximizeColumn,
@@ -38,6 +39,8 @@ pub enum Request {
 	Close(WindowId),
 	/// On the monitor that covers this.
 	OpenLauncher(Rect),
+	/// On the monitor with this id.
+	FocusBar(isize),
 	Spawn(Vec<String>),
 	Quit,
 }
@@ -498,6 +501,7 @@ impl Desktop {
 				self.window_focused(window);
 				Some(Request::Focus(window))
 			}
+			bar::Command::Leave => self.focused().map(Request::Focus),
 			bar::Command::Close(window) => self.find(window).map(|_| Request::Close(window)),
 		}
 	}
@@ -518,6 +522,9 @@ impl Desktop {
 			Action::OpenLauncher => {
 				let monitor = self.screens[self.focused].monitor.bounds;
 				return Some(Request::OpenLauncher(monitor));
+			}
+			Action::FocusBar => {
+				return Some(Request::FocusBar(self.screens[self.focused].monitor.id));
 			}
 			Action::Quit => return Some(Request::Quit),
 			Action::CloseWindow => return self.focused().map(Request::Close),

@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+windows-core = "0.101"
 memphis-core = { path = "../core" }
 windows-numerics = "0.101"
 windows = { version = "0.101", features = [
@@ -18,7 +19,9 @@ windows = { version = "0.101", features = [
 	"Win32_System_Com",
 	"Win32_System_LibraryLoader",
 	"Win32_System_Memory",
+	"Win32_System_Ole",
 	"Win32_System_Registry",
+	"Win32_System_Variant",
 	"Win32_UI_Accessibility",
 	"Win32_UI_HiDpi",
 	"Win32_UI_Shell",

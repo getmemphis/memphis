@@ -14,6 +14,8 @@ use crate::{helper::Helper, shell, windows};
 
 /// Marks our own texts in WM_COPYDATA, in both directions.
 const TEXT: usize = 0x6d62;
+/// Gives the bar on the monitor in `lparam` the keyboard.
+const FOCUS: u32 = WM_APP + 6;
 /// The bar only takes a moment, unless something is wrong with it.
 const PATIENCE_MS: u32 = 200;
 
@@ -71,7 +73,9 @@ impl Bar {
 		}
 		for monitor in windows::monitors() {
 			let taken = match self.shown {
-				true => (HEIGHT + MARGIN) * monitor.dpi as i32 / 96,
+				true => {
+					(HEIGHT + MARGIN) * windows::bar_dpi(monitor.dpi, &monitor.bounds) as i32 / 96
+				}
 				false => 0,
 			};
 			let work = Rect {
@@ -101,6 +105,18 @@ impl Bar {
 			self.shown = false;
 			self.reserve();
 			shell::tell("The bar keeps crashing, so memphis goes on without it. Restart memphis to get it back.".into());
+		}
+	}
+
+	/// Gives it the keyboard on the monitor with this id.
+	pub fn focus(&self, monitor: isize) {
+		if let (Some(window), Some(process)) = (self.helper.window(), self.helper.process_id()) {
+			// Only whoever got the key press may hand out the keyboard.
+			// SAFETY: accepts any values.
+			unsafe {
+				AllowSetForegroundWindow(process);
+				PostMessageW(window, FOCUS, 0, monitor);
+			}
 		}
 	}
 

@@ -230,6 +230,9 @@ impl Manager {
 	/// What the bar shows.
 	pub fn state(&self) -> State {
 		let mut state = self.desktop.state();
+		for screen in &mut state.screens {
+			screen.dpi = windows::bar_dpi(screen.dpi, &screen.bounds);
+		}
 		// It may be one we don't manage, like an admin's.
 		let foreground = windows::foreground();
 		if self.is_fullscreen(foreground)

@@ -1,6 +1,7 @@
 //! Drawing and windows shared by the memphis programs.
 #![cfg(windows)]
 
+pub mod access;
 mod canvas;
 mod icon;
 pub mod preview;

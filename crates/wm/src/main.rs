@@ -290,6 +290,7 @@ impl App {
 			Some(Request::Close(target)) => windows::close(windows::handle(target)),
 			Some(Request::Spawn(command)) => shell::spawn(command),
 			Some(Request::OpenLauncher(monitor)) => self.launcher.open(monitor),
+			Some(Request::FocusBar(monitor)) => self.bar.focus(monitor),
 			// Destroying it right here would call back into us.
 			Some(Request::Quit) => windows::close(window),
 			Some(Request::Focus(_)) | None => (),

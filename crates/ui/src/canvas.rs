@@ -39,6 +39,8 @@ pub enum Font {
 	Number,
 	/// Segoe UI Variable 14, semibold.
 	NoteStrong,
+	/// Outfit Bold 36.
+	Large,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,7 +69,7 @@ pub(crate) struct Tools {
 	pub d2d: ID2D1Factory,
 	dwrite: IDWriteFactory5,
 	loader: IDWriteInMemoryFontFileLoader,
-	formats: [IDWriteTextFormat; 8],
+	formats: [IDWriteTextFormat; 9],
 	/// Lines with round ends and corners.
 	round: ID2D1StrokeStyle,
 }
@@ -139,6 +141,7 @@ impl Tools {
 				format(Some(&own), &"Outfit".into(), DWRITE_FONT_WEIGHT_BOLD, 64.0)?,
 				format(Some(&own), &"Outfit".into(), DWRITE_FONT_WEIGHT_BOLD, 16.0)?,
 				format(None, &text, DWRITE_FONT_WEIGHT_SEMI_BOLD, 14.0)?,
+				format(Some(&own), &"Outfit".into(), DWRITE_FONT_WEIGHT_BOLD, 36.0)?,
 			];
 			Ok(Self {
 				d2d,

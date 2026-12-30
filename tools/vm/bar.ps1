@@ -29,6 +29,12 @@ $middle = [int]($SW / 2); $row = [int]($SH - 40 * $scale)
 $full = "0 0 $SW $SH"; $reserved = "0 0 $SW $($SH - [math]::Truncate(68 * $scale))"
 function Tab-At($n) { [int]((12 + 70 + 36 * ($n - 1) + 16) * $scale) }
 function Bar { [U]::FindWindow('memphis-bar', 'Bar') }
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$A = [Windows.Automation.AutomationElement]
+$Alt = 0x12
+function Controls { @($A::FromHandle((Bar)).FindAll('Children', [Windows.Automation.Condition]::TrueCondition)) }
+function Focused { Controls | ? { $_.Current.HasKeyboardFocus } | % { $_.Current.AutomationId } }
+function Focus-Is($want) { Until "focus is on '$(Focused)', not '$want'" { (Focused) -like $want } 20 }
 function Bar-Is($shown) { Until "bar is not $(if ($shown) { 'shown' } else { 'hidden' })" { [U]::IsWindowVisible((Bar)) -eq $shown } }
 function Until($what, [scriptblock]$test, $tries = 50) { for ($i = 0; $i -lt $tries; $i++) { if (& $test) { return }; Start-Sleep -Milliseconds 100 }; throw $what }
 function Work-Is($want) { Until "work area is $([M]::Work()), not $want" { [M]::Work() -eq $want } }
@@ -76,6 +82,35 @@ Check 'the wheel changes the volume' {
 	$before = [M]::Volume(); [M]::Move([int]($SW - 170 * $scale), $row)
 	[M]::Wheel(-2); $after = [M]::Volume(); [M]::Wheel(2)
 	Truly "from $before to $after" ($after -eq $before - 4)
+}
+Check 'works with the keyboard' {
+	Open one | Out-Null
+	[U]::Press($Alt, 0x42); Title-Is 'Bar'; Focus-Is 'workspace-1'
+	[U]::Press(0x25); Focus-Is 'launcher'
+	[U]::Press(0x25); Focus-Is 'clock'
+	[U]::Press(27); Title-Is 'one'
+	[U]::Press($Alt, 0x42); Title-Is 'Bar'; [U]::Press(0x27); Focus-Is 'workspace-2'
+	[U]::Press(13); Offscreen 'one'
+	[U]::Press($Alt, 0x42); Title-Is 'Bar'; Focus-Is 'workspace-2'
+	[U]::Press(0x27); Focus-Is 'app-*testwin.exe'; [U]::Press(13); Title-Is 'one'
+	[U]::Press($Alt, 0x42); [U]::Press(0x27); [U]::Press(0x27); Focus-Is 'app-*testwin.exe'
+	[U]::Press(0x2e); Until 'one is still there' { [U]::Find('one') -eq [IntPtr]::Zero }
+	Focus-Is 'workspace-1'; [U]::Press(27)
+}
+Check 'leaves an empty workspace' {
+	[U]::Press($Alt, 0x42); Title-Is 'Bar'; [U]::Press(27)
+	Until 'still has the focus' { -not (Focused) } 20
+	[U]::Press($Alt, 0x42); [U]::Press($Alt, 0x73); Bar-Is $true; [U]::Press(27)
+}
+Check 'screen readers can use it' {
+	Open one | Out-Null
+	$all = Controls; $names = @($all | % { $_.Current.Name })
+	"        $($names -join ' | ')"
+	foreach ($want in 'Launcher', 'Workspace 1', 'Workspace 2', 'testwin') { Truly "no $want" ($names -contains $want) }
+	$two = $all | ? { $_.Current.Name -eq 'Workspace 2' }
+	Truly "at $($two.Current.BoundingRectangle)" ($two.Current.BoundingRectangle.Contains((Tab-At 2), $row))
+	$two.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 500; Offscreen 'one'
+	[M]::Click((Tab-At 1), $row)
 }
 Check 'hides for fullscreen programs' {
 	$p = Open big full; Bar-Is $false; $p.Kill(); Bar-Is $true

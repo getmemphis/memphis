@@ -57,6 +57,8 @@ pub enum Command {
 	Workspace(isize, u8),
 	Focus(WindowId),
 	Close(WindowId),
+	/// The keyboard goes back to the window that had it.
+	Leave,
 }
 
 /// The windows of one app.
@@ -192,6 +194,7 @@ impl Command {
 			Self::Workspace(screen, n) => format!("workspace {screen} {n}"),
 			Self::Focus(window) => format!("focus {window}"),
 			Self::Close(window) => format!("close {window}"),
+			Self::Leave => "leave".into(),
 		}
 	}
 
@@ -204,6 +207,7 @@ impl Command {
 			}
 			["focus", window] => Self::Focus(window.parse().ok()?),
 			["close", window] => Self::Close(window.parse().ok()?),
+			["leave"] => Self::Leave,
 			_ => return None,
 		})
 	}
@@ -236,6 +240,29 @@ pub struct Volume {
 pub struct Battery {
 	pub percent: u8,
 	pub charging: bool,
+}
+
+impl Status {
+	/// For screen readers.
+	pub fn describe(&self) -> String {
+		let mut parts = vec![
+			match self.network {
+				Network::None => "Not connected",
+				Network::Wifi => "Wi-Fi connected",
+				Network::Cable => "Cable connected",
+			}
+			.to_string(),
+		];
+		parts.extend(self.volume.map(|v| match v.muted {
+			true => "sound muted".into(),
+			false => format!("volume {}%", v.percent),
+		}));
+		parts.extend(self.battery.map(|b| match b.charging {
+			true => format!("battery {}%, charging", b.percent),
+			false => format!("battery {}%", b.percent),
+		}));
+		parts.join(", ")
+	}
 }
 
 /// A part of the bar that can be clicked.
@@ -323,6 +350,32 @@ pub fn places(width: f32, tabs: &[u8], apps: usize, status: f32, clock: f32) -> 
 	places
 }
 
+/// The scaling for a bar on a monitor this wide, with the text size from
+/// Windows' settings. Bigger only as long as everything still fits.
+pub fn scaled_dpi(dpi: u32, text_percent: u32, width: i32) -> u32 {
+	/// At 100% scaling, for all workspaces and some apps.
+	const NEEDED: u32 = 900;
+	let most = width.max(0) as u32 * 96 / NEEDED;
+	(dpi * text_percent.clamp(100, 225) / 100).min(most.max(dpi))
+}
+
+/// Where an arrow key goes from here.
+pub fn neighbour(places: &[Place], from: Target, right: bool) -> Option<Target> {
+	let stops: Vec<_> = (places.iter().map(|p| p.target))
+		.filter(|t| !matches!(t, Target::More(_)))
+		.collect();
+	let last = stops.len().checked_sub(1)?;
+	// It can have gone while the focus was on it.
+	let at = stops.iter().position(|t| *t == from).unwrap_or(0);
+	let to = match right {
+		true if at == last => 0,
+		true => at + 1,
+		false if at == 0 => last,
+		false => at - 1,
+	};
+	stops.get(to).copied()
+}
+
 /// What is at this place.
 pub fn target(places: &[Place], x: f32) -> Option<Target> {
 	let at = places.iter().find(|p| x >= p.x && x < p.right())?;
@@ -350,6 +403,56 @@ mod tests {
 		assert_eq!(target(&places, 520.0), Some(Target::App(0)));
 		assert_eq!(target(&places, 555.0), None);
 		assert_eq!(target(&places, 0.0), None);
+	}
+
+	#[test]
+	fn describes_the_status() {
+		let mut status = Status::default();
+		assert_eq!(status.describe(), "Not connected");
+		status.network = Network::Wifi;
+		status.volume = Some(Volume {
+			percent: 64,
+			muted: false,
+		});
+		status.battery = Some(Battery {
+			percent: 80,
+			charging: true,
+		});
+		assert_eq!(
+			status.describe(),
+			"Wi-Fi connected, volume 64%, battery 80%, charging"
+		);
+	}
+
+	#[test]
+	fn arrow_keys_go_around() {
+		let places = places(700.0, &[1, 2], 40, 118.0, 85.0);
+		assert!(places.iter().any(|p| matches!(p.target, Target::More(_))));
+		let mut at = Target::Launcher;
+		let mut seen = vec![at];
+		loop {
+			let next = neighbour(&places, at, true).unwrap();
+			assert_eq!(neighbour(&places, next, false), Some(at));
+			if next == Target::Launcher {
+				break;
+			}
+			seen.push(next);
+			at = next;
+		}
+		assert_eq!(seen.last(), Some(&Target::Clock));
+		assert_eq!(seen.len(), places.len() - 1);
+		assert!(neighbour(&places, Target::App(99), true).is_some());
+		assert_eq!(neighbour(&[], Target::Clock, true), None);
+	}
+
+	#[test]
+	fn text_size_makes_it_bigger_while_it_fits() {
+		assert_eq!(scaled_dpi(96, 100, 1920), 96);
+		assert_eq!(scaled_dpi(96, 150, 1920), 144);
+		assert_eq!(scaled_dpi(96, 225, 1920), 204);
+		assert_eq!(scaled_dpi(96, 225, 800), 96);
+		assert_eq!(scaled_dpi(144, 100, 1080), 144);
+		assert_eq!(scaled_dpi(96, 0, 1920), 96);
 	}
 
 	#[test]
@@ -424,6 +527,7 @@ mod tests {
 			Command::Workspace(3, 9),
 			Command::Focus(1234),
 			Command::Close(-1),
+			Command::Leave,
 		] {
 			assert_eq!(Command::decode(&command.encode()), Some(command));
 		}
