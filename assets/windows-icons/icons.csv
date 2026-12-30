@@ -1,0 +1,100 @@
+icon,app,file,group
+file-explorer,File Explorer,explorer.exe,Everyday apps
+notepad,Notepad,notepad.exe,Everyday apps
+paint,Paint,mspaint.exe,Everyday apps
+calculator,Calculator,CalculatorApp.exe,Everyday apps
+snipping-tool,Snipping Tool,SnippingTool.exe,Everyday apps
+photos,Photos,Photos.exe,Everyday apps
+media-player,Media Player,Microsoft.Media.Player.exe,Everyday apps
+camera,Camera,WindowsCamera.exe,Everyday apps
+sound-recorder,Sound Recorder,VoiceRecorder.exe,Everyday apps
+clock,Clock,Time.exe,Everyday apps
+calendar,Calendar,,Everyday apps
+outlook,Outlook,olk.exe,Everyday apps
+weather,Weather,,Everyday apps
+maps,Maps,Maps.exe,Everyday apps
+sticky-notes,Sticky Notes,Microsoft.Notes.exe,Everyday apps
+to-do,To Do,Todo.exe,Everyday apps
+edge,Edge,msedge.exe,Everyday apps
+microsoft-store,Microsoft Store,WinStore.App.exe,Everyday apps
+game-bar,Game Bar,GameBar.exe,Everyday apps
+clipchamp,Clipchamp,Clipchamp.exe,Everyday apps
+phone-link,Phone Link,PhoneExperienceHost.exe,Everyday apps
+copilot,Copilot,Copilot.exe,Everyday apps
+quick-assist,Quick Assist,QuickAssist.exe,Everyday apps
+feedback-hub,Feedback Hub,PilotshubApp.exe,Everyday apps
+get-help,Get Help,GetHelp.exe,Everyday apps
+terminal,Terminal,wt.exe,Everyday apps
+windows-security,Windows Security,SecHealthUI.exe,Everyday apps
+control-panel,Control Panel,control.exe,Windows tools
+character-map,Character Map,charmap.exe,Windows tools
+command-prompt,Command Prompt,cmd.exe,Windows tools
+powershell,PowerShell,powershell.exe,Windows tools
+run,Run,,Windows tools
+task-manager,Task Manager,Taskmgr.exe,Windows tools
+registry-editor,Registry Editor,regedit.exe,Windows tools
+system-configuration,System Configuration,msconfig.exe,Windows tools
+system-information,System Information,msinfo32.exe,Windows tools
+resource-monitor,Resource Monitor,resmon.exe,Windows tools
+directx-diagnostic,DirectX Diagnostic,dxdiag.exe,Windows tools
+memory-diagnostic,Memory Diagnostic,MdSched.exe,Windows tools
+disk-cleanup,Disk Cleanup,cleanmgr.exe,Windows tools
+defragment-drives,Defragment Drives,dfrgui.exe,Windows tools
+system-restore,System Restore,rstrui.exe,Windows tools
+recovery-drive,Recovery Drive,RecoveryDrive.exe,Windows tools
+malware-removal,Malware Removal,MRT.exe,Windows tools
+remote-desktop,Remote Desktop,mstsc.exe,Windows tools
+windows-sandbox,Windows Sandbox,WindowsSandbox.exe,Windows tools
+odbc-data-sources,ODBC Data Sources,odbcad32.exe,Windows tools
+iscsi-initiator,iSCSI Initiator,iscsicpl.exe,Windows tools
+fax-and-scan,Fax and Scan,WFS.exe,Windows tools
+private-characters,Private Characters,eudcedit.exe,Windows tools
+about-windows,About Windows,winver.exe,Windows tools
+management-console,Management Console,mmc.exe,Admin consoles
+computer-management,Computer Management,compmgmt.msc,Admin consoles
+device-manager,Device Manager,devmgmt.msc,Admin consoles
+disk-management,Disk Management,diskmgmt.msc,Admin consoles
+event-viewer,Event Viewer,eventvwr.msc,Admin consoles
+services,Services,services.msc,Admin consoles
+task-scheduler,Task Scheduler,taskschd.msc,Admin consoles
+performance-monitor,Performance Monitor,perfmon.msc,Admin consoles
+firewall,Firewall,wf.msc,Admin consoles
+group-policy,Group Policy,gpedit.msc,Admin consoles
+security-policy,Security Policy,secpol.msc,Admin consoles
+users-and-groups,Users and Groups,lusrmgr.msc,Admin consoles
+certificates,Certificates,certmgr.msc,Admin consoles
+shared-folders,Shared Folders,fsmgmt.msc,Admin consoles
+print-management,Print Management,printmanagement.msc,Admin consoles
+hyper-v-manager,Hyper-V Manager,virtmgmt.msc,Admin consoles
+settings,Settings,SystemSettings.exe,Settings and access
+volume-mixer,Volume Mixer,SndVol.exe,Settings and access
+sound,Sound,mmsys.cpl,Settings and access
+network-connections,Network Connections,ncpa.cpl,Settings and access
+programs-and-features,Programs and Features,appwiz.cpl,Settings and access
+power-options,Power Options,powercfg.cpl,Settings and access
+mouse,Mouse,main.cpl,Settings and access
+internet-options,Internet Options,inetcpl.cpl,Settings and access
+mobility-center,Mobility Center,mblctr.exe,Settings and access
+colour-management,Colour Management,colorcpl.exe,Settings and access
+display-calibration,Display Calibration,dccw.exe,Settings and access
+fonts,Fonts,,Settings and access
+bitlocker,BitLocker,,Settings and access
+magnifier,Magnifier,Magnify.exe,Settings and access
+on-screen-keyboard,On-Screen Keyboard,osk.exe,Settings and access
+narrator,Narrator,Narrator.exe,Settings and access
+live-captions,Live Captions,LiveCaptions.exe,Settings and access
+this-pc,This PC,,Folders and drives
+network,Network,,Folders and drives
+recycle-bin,Recycle Bin,,Folders and drives
+recycle-bin-full,"Recycle Bin, full",,Folders and drives
+drive,Drive,,Folders and drives
+usb-drive,USB drive,,Folders and drives
+disc-drive,Disc drive,,Folders and drives
+network-drive,Network drive,,Folders and drives
+home,Home,,Folders and drives
+desktop,Desktop,,Folders and drives
+documents,Documents,,Folders and drives
+downloads,Downloads,,Folders and drives
+music,Music,,Folders and drives
+pictures,Pictures,,Folders and drives
+videos,Videos,,Folders and drives

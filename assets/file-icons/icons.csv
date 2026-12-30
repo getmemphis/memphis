@@ -1,0 +1,202 @@
+extension,type,group
+txt,Plain text,Documents
+text,Plain text,Documents
+rtf,Rich text,Documents
+md,Markdown,Documents
+markdown,Markdown,Documents
+log,Log,Documents
+docx,Word document,Documents
+doc,Word document,Documents
+docm,Word document,Documents
+dotx,Word document,Documents
+odt,OpenDocument text,Documents
+ott,OpenDocument text,Documents
+pdf,PDF,Documents
+tex,LaTeX,Documents
+sty,LaTeX,Documents
+cls,LaTeX,Documents
+bib,LaTeX,Documents
+epub,E-book,Documents
+mobi,E-book,Documents
+azw3,E-book,Documents
+xlsx,Excel workbook,Documents
+xls,Excel workbook,Documents
+xlsm,Excel workbook,Documents
+ods,OpenDocument sheet,Documents
+csv,Comma table,Documents
+tsv,Comma table,Documents
+pptx,PowerPoint slides,Documents
+ppt,PowerPoint slides,Documents
+ppsx,PowerPoint slides,Documents
+odp,OpenDocument slides,Documents
+eml,Email,Documents
+msg,Email,Documents
+ics,Calendar event,Documents
+vcf,Contact,Documents
+zip,Zip archive,Archives
+zipx,Zip archive,Archives
+7z,7-Zip archive,Archives
+rar,RAR archive,Archives
+tar,Tar archive,Archives
+gz,Gzip,Archives
+tgz,Gzip,Archives
+bz2,Gzip,Archives
+xz,Gzip,Archives
+zst,Gzip,Archives
+jar,Java archive,Archives
+war,Java archive,Archives
+cab,Cabinet,Archives
+iso,Disc image,Archives
+img,Disc image,Archives
+png,PNG picture,"Pictures, sound and video"
+jpg,JPEG photo,"Pictures, sound and video"
+jpeg,JPEG photo,"Pictures, sound and video"
+jfif,JPEG photo,"Pictures, sound and video"
+webp,WebP picture,"Pictures, sound and video"
+avif,WebP picture,"Pictures, sound and video"
+heic,iPhone photo,"Pictures, sound and video"
+heif,iPhone photo,"Pictures, sound and video"
+raw,Camera raw,"Pictures, sound and video"
+cr2,Camera raw,"Pictures, sound and video"
+cr3,Camera raw,"Pictures, sound and video"
+nef,Camera raw,"Pictures, sound and video"
+arw,Camera raw,"Pictures, sound and video"
+dng,Camera raw,"Pictures, sound and video"
+gif,Moving picture,"Pictures, sound and video"
+apng,Moving picture,"Pictures, sound and video"
+svg,Vector drawing,"Pictures, sound and video"
+psd,Layered picture,"Pictures, sound and video"
+xcf,Layered picture,"Pictures, sound and video"
+kra,Layered picture,"Pictures, sound and video"
+ico,Icon,"Pictures, sound and video"
+cur,Icon,"Pictures, sound and video"
+mp3,MP3 music,"Pictures, sound and video"
+m4a,MP3 music,"Pictures, sound and video"
+aac,MP3 music,"Pictures, sound and video"
+ogg,MP3 music,"Pictures, sound and video"
+opus,MP3 music,"Pictures, sound and video"
+flac,Lossless music,"Pictures, sound and video"
+alac,Lossless music,"Pictures, sound and video"
+wav,Sound recording,"Pictures, sound and video"
+aiff,Sound recording,"Pictures, sound and video"
+mid,MIDI,"Pictures, sound and video"
+midi,MIDI,"Pictures, sound and video"
+mp4,Video,"Pictures, sound and video"
+m4v,Video,"Pictures, sound and video"
+mov,Video,"Pictures, sound and video"
+mkv,Matroska video,"Pictures, sound and video"
+webm,Matroska video,"Pictures, sound and video"
+avi,AVI video,"Pictures, sound and video"
+wmv,AVI video,"Pictures, sound and video"
+srt,Subtitles,"Pictures, sound and video"
+ass,Subtitles,"Pictures, sound and video"
+vtt,Subtitles,"Pictures, sound and video"
+rs,Rust,Code
+py,Python,Code
+pyw,Python,Code
+pyi,Python,Code
+js,JavaScript,Code
+mjs,JavaScript,Code
+cjs,JavaScript,Code
+jsx,"React, JavaScript",Code
+ts,TypeScript,Code
+mts,TypeScript,Code
+tsx,"React, TypeScript",Code
+html,Web page,Code
+htm,Web page,Code
+css,Style sheet,Code
+scss,Sass,Code
+sass,Sass,Code
+less,Sass,Code
+vue,Vue,Code
+svelte,Svelte,Code
+php,PHP,Code
+java,Java,Code
+class,Built Java,Code
+kt,Kotlin,Code
+kts,Kotlin,Code
+gradle,Gradle,Code
+c,C,Code
+h,C header,Code
+cpp,C++,Code
+cc,C++,Code
+cxx,C++,Code
+hpp,C++ header,Code
+hh,C++ header,Code
+cs,C#,Code
+go,Go,Code
+rb,Ruby,Code
+swift,Swift,Code
+dart,Dart,Code
+zig,Zig,Code
+lua,Lua,Code
+asm,Assembly,Code
+s,Assembly,Code
+sql,Database query,Code
+ipynb,Notebook,Code
+diff,Patch,Code
+patch,Patch,Code
+sh,Shell script,Code
+bash,Shell script,Code
+fish,Shell script,Code
+zsh,Shell script,Code
+ps1,PowerShell,Code
+psm1,PowerShell,Code
+bat,Batch file,Code
+cmd,Batch file,Code
+json,JSON,Code
+jsonc,JSON,Code
+toml,TOML,Code
+yaml,YAML,Code
+yml,YAML,Code
+xml,XML,Code
+xaml,XML,Code
+lock,Pinned versions,Code
+env,Secrets,Code
+gitignore,Git settings,Code
+gitattributes,Git settings,Code
+exe,Program,System and the rest
+com,Program,System and the rest
+msi,Installer,System and the rest
+msix,Installer,System and the rest
+appx,Installer,System and the rest
+dll,Library,System and the rest
+ocx,Library,System and the rest
+sys,Driver,System and the rest
+drv,Driver,System and the rest
+reg,Registry file,System and the rest
+ini,Settings file,System and the rest
+cfg,Settings file,System and the rest
+conf,Settings file,System and the rest
+lnk,Shortcut,System and the rest
+url,Web link,System and the rest
+webloc,Web link,System and the rest
+ttf,Font,System and the rest
+otf,Font,System and the rest
+woff,Font,System and the rest
+woff2,Font,System and the rest
+db,Database,System and the rest
+sqlite,Database,System and the rest
+pem,Key or certificate,System and the rest
+key,Key or certificate,System and the rest
+crt,Key or certificate,System and the rest
+cer,Key or certificate,System and the rest
+vhdx,Virtual disk,System and the rest
+vhd,Virtual disk,System and the rest
+vmdk,Virtual disk,System and the rest
+qcow2,Virtual disk,System and the rest
+torrent,Torrent,System and the rest
+apk,Android app,System and the rest
+aab,Android app,System and the rest
+stl,3D model,System and the rest
+3mf,3D model,System and the rest
+step,3D model,System and the rest
+obj,3D mesh,System and the rest
+gltf,3D mesh,System and the rest
+glb,3D mesh,System and the rest
+blend,3D mesh,System and the rest
+bak,Backup copy,System and the rest
+old,Backup copy,System and the rest
+tmp,Temporary,System and the rest
+part,Temporary,System and the rest
+unknown,Unknown file,System and the rest
