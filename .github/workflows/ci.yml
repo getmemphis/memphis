@@ -2,8 +2,19 @@ name: ci
 
 on:
   pull_request:
+    # A test reads the design language, so it counts as code.
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**.md'
+      - 'docs/design-language/Memphis Design Language.md'
   push:
     branches: [main]
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**.md'
+      - 'docs/design-language/Memphis Design Language.md'
 
 permissions:
   contents: read
