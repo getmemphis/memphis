@@ -1,6 +1,6 @@
 //! Where everything is in quick settings. All sizes are pixels at 100% scaling.
 
-use crate::wifi::Part;
+use crate::{bluetooth, wifi};
 
 /// Messages to the bar, above `WM_APP`. The window of quick settings, or 0 when
 /// it closes, is in `wparam`.
@@ -59,7 +59,9 @@ pub enum Target {
 	/// Opens the page of a tile.
 	Open(Tile),
 	/// On the page for Wi-Fi.
-	Wifi(Part),
+	Wifi(wifi::Part),
+	/// On the page for bluetooth.
+	Bluetooth(bluetooth::Part),
 	Volume,
 	/// Opens and closes the list of outputs.
 	Outputs,
@@ -150,7 +152,10 @@ impl Layout {
 			let x = LEFT + (at % 2) as f32 * (TILE.0 + TILE_GAP);
 			let top = y + (at / 2) as f32 * (TILE.1 + TILE_GAP);
 			// Only this one has a page.
-			let page = if *tile == Tile::Wifi { OPEN } else { 0.0 };
+			let page = match tile {
+				Tile::Wifi | Tile::Bluetooth => OPEN,
+				_ => 0.0,
+			};
 			add(Target::Tile(*tile), x, top, TILE.0 - page, TILE.1);
 			if page > 0.0 {
 				add(Target::Open(*tile), x + TILE.0 - page, top, page, TILE.1);

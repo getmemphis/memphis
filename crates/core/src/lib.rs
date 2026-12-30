@@ -2,6 +2,7 @@
 
 pub mod autostart;
 pub mod bar;
+pub mod bluetooth;
 pub mod command;
 pub mod config;
 pub mod crash;
@@ -9,6 +10,7 @@ pub mod desktop;
 pub mod geometry;
 pub mod launcher;
 pub mod manifest;
+pub mod page;
 pub mod parking;
 pub mod quick;
 pub mod rainbow;

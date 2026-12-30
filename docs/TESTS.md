@@ -53,6 +53,13 @@ before you start: keep a second way in (another account, or a usb stick with win
 - [ ] disconnect, joining a saved one again, and forgetting it
 - [ ] a network with a sign-in page (train, cafe, hotel) says so and opens the page
 - [ ] a router without internet says so
+- [ ] the bluetooth page lists what is paired, with the right icons and battery levels
+- [ ] pairing headphones or a mouse, which need no number
+- [ ] pairing a phone, where both show the same number, and a keyboard, where you type one
+- [ ] connecting and disconnecting headphones, and what it says when they are off
+- [ ] forgetting a device, and pairing it again
+- [ ] turning bluetooth off and on from its page
+- [ ] music over bluetooth doesn't stutter for long when the page opens
 
 ## memphis as the shell
 

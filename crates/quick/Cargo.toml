@@ -7,37 +7,47 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-# Made-up networks for tools/vm/wifi.ps1. Never in a release.
-pretend-wifi = []
+# Made-up networks and devices for tools/vm/wifi.ps1 and bluetooth.ps1. Never in a release.
+pretend = []
 
 [dependencies]
 memphis-core = { path = "../core" }
 memphis-ui = { path = "../ui" }
+windows-collections = "0.101"
 windows-core = "0.101"
+windows-future = "0.101"
 windows = { version = "0.101", features = [
+	"Devices_Bluetooth",
+	"Devices_Enumeration",
 	"Devices_Radios",
 	"Foundation",
 	"Foundation_Collections",
 	"Networking_Connectivity",
 	"Security_Authorization_AppCapabilityAccess",
+	"Win32_Devices_FunctionDiscovery",
 	"Win32_Foundation",
 	"Win32_Graphics_Gdi",
+	"Win32_Media_Audio",
+	"Win32_Media_KernelStreaming",
 	"Win32_NetworkManagement_Ndis",
 	"Win32_NetworkManagement_WiFi",
 	"Win32_Security",
 	"Win32_Security_ExtensibleAuthenticationProtocol",
 	"Win32_Storage_FileSystem",
 	"Win32_System_Com",
+	"Win32_System_Com_StructuredStorage",
 	"Win32_System_IO",
 	"Win32_System_Power",
 	"Win32_System_Registry",
 	"Win32_System_RemoteDesktop",
 	"Win32_System_Threading",
+	"Win32_System_Variant",
 	"Win32_UI_Accessibility",
 	"Win32_UI_Controls",
 	"Win32_UI_HiDpi",
 	"Win32_UI_Input",
 	"Win32_UI_Input_KeyboardAndMouse",
 	"Win32_UI_Shell",
+	"Win32_UI_Shell_PropertiesSystem",
 	"Win32_UI_WindowsAndMessaging",
 ] }

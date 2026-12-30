@@ -1,5 +1,5 @@
 # Checks the Wi-Fi page. Run like quick.ps1, but with a memphis-quick.exe built
-# with --features pretend-wifi, which has made-up networks.
+# with --features pretend, which has made-up networks.
 param([string]$Wm, [string]$Only = '*')
 . "$PSScriptRoot\common.ps1"
 . "$PSScriptRoot\as-shell.ps1"

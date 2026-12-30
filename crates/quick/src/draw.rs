@@ -109,7 +109,7 @@ impl View<'_> {
 					canvas.line_icon(&[arrow], (at.x + 9.0, at.y + 20.0), 21.0, color, None);
 				}
 				// They have a page of their own.
-				Target::Wifi(_) => (),
+				Target::Wifi(_) | Target::Bluetooth(_) => (),
 				Target::Volume => {
 					if let Some(volume) = self.volume {
 						let (icon, percent) = match volume.muted {

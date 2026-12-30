@@ -14,7 +14,7 @@ use windows::{
 	core::Result,
 };
 
-use crate::{RADIOS, wlan};
+use crate::{RADIOS, bt, wlan};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct State {
@@ -31,26 +31,28 @@ pub fn watch(window: HWND) -> mpsc::Sender<(Tile, bool)> {
 	thread::spawn(move || {
 		// SAFETY: this thread is only used for this.
 		let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-		post(window, None);
+		post(window, None, false);
+		// Finding out what is connected can take longer.
+		post(window, None, true);
 		while let Ok((tile, on)) = wishes.recv() {
 			let refused = !matches!(switch(tile, on), Ok(true));
-			post(window, refused.then_some(tile));
+			post(window, refused.then_some(tile), true);
 		}
 	});
 	sender
 }
 
-fn post(window: isize, refused: Option<Tile>) {
-	let mut states = read().unwrap_or_default();
-	#[cfg(feature = "pretend-wifi")]
-	states.insert(
-		0,
-		State {
-			tile: Tile::Wifi,
+fn post(window: isize, refused: Option<Tile>, devices: bool) {
+	let mut states = read(devices).unwrap_or_default();
+	#[cfg(feature = "pretend")]
+	for tile in [Tile::Bluetooth, Tile::Wifi] {
+		let state = State {
+			tile,
 			on: true,
 			detail: "On".into(),
-		},
-	);
+		};
+		states.insert(0, state);
+	}
 	for state in &mut states {
 		if refused == Some(state.tile) {
 			state.detail = "Windows won't allow it".into();
@@ -83,14 +85,24 @@ fn radios() -> Result<Vec<(Tile, Radio)>> {
 	Ok(found)
 }
 
-fn read() -> Result<Vec<State>> {
+/// What to say about these connected devices.
+pub fn connected_name(mut names: Vec<String>) -> Option<String> {
+	match names.len() {
+		0 | 1 => names.pop(),
+		count => Some(format!("{count} connected")),
+	}
+}
+
+fn read(devices: bool) -> Result<Vec<State>> {
 	let states = radios()?.into_iter().map(|(tile, radio)| {
 		let on = radio.State()? == RadioState::On;
-		let network = (on && tile == Tile::Wifi)
-			.then(wlan::used)
-			.flatten()
-			.map(|u| u.0);
-		let detail = network.unwrap_or_else(|| if on { "On" } else { "Off" }.into());
+		let name = match tile {
+			_ if !on => None,
+			Tile::Wifi => wlan::used().map(|u| u.0),
+			_ if !devices => None,
+			_ => connected_name(bt::connected().unwrap_or_default()),
+		};
+		let detail = name.unwrap_or_else(|| if on { "On" } else { "Off" }.into());
 		Ok(State { tile, on, detail })
 	});
 	states.collect()

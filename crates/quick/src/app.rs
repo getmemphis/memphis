@@ -2,15 +2,14 @@ use std::{env, os::windows::process::CommandExt, path::PathBuf, process, sync::m
 
 use memphis_core::{
 	bar::Volume,
-	launcher::field::{Field, Jump},
 	quick::{
 		AWAKE, Area, Layout, List, MOST_HEIGHT, OPENED, Power, Shown, Target, Tile, Way,
 		slider_value,
 	},
-	wifi::{Ask, Page, Part, Step},
+	wifi::Part,
 };
 use memphis_ui::{
-	Panel, access, clipboard,
+	Panel, access,
 	power_events::{BATTERY, BRIGHTNESS, PowerEvents},
 	sound::{Choice, Sound},
 	theme,
@@ -21,17 +20,16 @@ use windows::Win32::{
 };
 
 use crate::{
-	OUTPUTS_TIMER, SOUND,
+	OUTPUTS_TIMER, SOUND, bt,
 	draw::{self, TileView, View, power_name, tile_name},
-	draw_wifi, radios,
+	radios,
 	system::{self, Brightness},
-	wlan::{self, News, Wish},
+	wlan,
 };
 
-#[cfg(feature = "pretend-wifi")]
-use crate::pretend::watch;
-#[cfg(not(feature = "pretend-wifi"))]
-use crate::wlan::watch;
+mod pages;
+
+use pages::Open;
 
 /// One step of the wheel or an arrow key, in percent.
 const STEP: i32 = 2;
@@ -74,10 +72,12 @@ pub struct App {
 	_power: PowerEvents,
 	light: Option<u8>,
 	awake: bool,
-	/// The Wi-Fi page, while it is open.
-	page: Option<Page>,
+	page: Option<Open>,
 	/// Once the page was open.
-	wifi: Option<mpsc::Sender<Wish>>,
+	wifi: Option<mpsc::Sender<wlan::Wish>>,
+	bluetooth: Option<mpsc::Sender<bt::Wish>>,
+	/// Whether bluetooth was on when it began to look for devices.
+	looked_on: bool,
 	/// The first half of a typed character.
 	half: Option<u16>,
 	hover: Option<Target>,
@@ -117,6 +117,8 @@ impl App {
 			awake: start.awake,
 			page: None,
 			wifi: None,
+			bluetooth: None,
+			looked_on: false,
 			half: None,
 			hover: None,
 			focus: None,
@@ -236,11 +238,16 @@ impl App {
 					let kind = access::Kind::Switch(on);
 					(name.to_lowercase(), name.into(), detail, kind)
 				}
-				Target::Open(_) => {
-					let name = "Choose a Wi-Fi network".into();
-					("open-wi-fi".into(), name, "", access::Kind::Button)
+				Target::Open(tile) => {
+					let (id, name) = match tile {
+						Tile::Bluetooth => ("open-bluetooth", "Bluetooth devices"),
+						_ => ("open-wi-fi", "Choose a Wi-Fi network"),
+					};
+					(id.into(), name.into(), "", access::Kind::Button)
 				}
-				Target::Wifi(_) => (String::new(), String::new(), "", access::Kind::Text),
+				Target::Wifi(_) | Target::Bluetooth(_) => {
+					(String::new(), String::new(), "", access::Kind::Text)
+				}
 				Target::Volume => {
 					let volume = self.volume.unwrap_or(Volume {
 						percent: 0,
@@ -458,11 +465,11 @@ impl App {
 
 	fn press(&mut self, target: Target) -> Option<Then> {
 		match target {
-			Target::Open(_) => {
-				self.open_page();
+			Target::Open(tile) => {
+				self.open_page(tile);
 				return None;
 			}
-			Target::Wifi(part) => return self.press_part(part, false),
+			Target::Wifi(_) | Target::Bluetooth(_) => return self.press_on_page(target, false),
 			Target::Tile(tile @ (Tile::Wifi | Tile::Bluetooth)) => {
 				let radio = self.radios.iter_mut().find(|r| r.tile == tile)?;
 				let on = !radio.on;
@@ -530,11 +537,7 @@ impl App {
 	pub fn radios_changed(&mut self, radios: Vec<radios::State>) {
 		if radios != self.radios {
 			self.radios = radios;
-			if let Some(page) = &mut self.page {
-				let wifi = self.radios.iter().find(|r| r.tile == Tile::Wifi);
-				page.on = wifi.is_some_and(|w| w.on);
-				self.wish(Wish::Look);
-			}
+			self.switched();
 			self.draw();
 		}
 	}
@@ -543,436 +546,6 @@ impl App {
 		self.light = self.brightness.as_ref().and_then(Brightness::get);
 		self.draw();
 	}
-}
-
-/// The Wi-Fi page.
-impl App {
-	fn wish(&self, wish: Wish) {
-		if let Some(wifi) = &self.wifi {
-			let _ = wifi.send(wish);
-		}
-	}
-
-	/// Whether the panel goes away with a click elsewhere. Not while Windows
-	/// asks for permission in another window.
-	pub fn may_close(&self) -> bool {
-		use memphis_core::wifi::Access;
-		let asks = |p: &Page| p.on && p.state.access == Access::Unknown;
-		!self.page.as_ref().is_some_and(asks)
-	}
-
-	fn open_page(&mut self) {
-		let wifi = self.radios.iter().find(|r| r.tile == Tile::Wifi);
-		self.page = Some(Page::new(wifi.is_some_and(|w| w.on)));
-		self.wifi.get_or_insert_with(|| watch(self.panel.window()));
-		self.wish(Wish::Look);
-		(self.hover, self.focus) = (None, None);
-		self.draw();
-	}
-
-	fn close_page(&mut self) {
-		self.page = None;
-		self.wish(Wish::Rest);
-		self.hover = None;
-		self.focus = Some(Target::Open(Tile::Wifi));
-		self.draw();
-	}
-
-	fn corner(&self) -> (i32, i32) {
-		(
-			self.start.right - (memphis_core::quick::WIDTH * self.scale) as i32,
-			self.start.bottom - (self.layout.height * self.scale) as i32,
-		)
-	}
-
-	fn draw_page(&mut self) {
-		let Some(page) = &self.page else {
-			return;
-		};
-		let view = page.layout();
-		self.layout = view.layout.clone();
-		self.focus = self.focus.filter(|f| self.layout.area(*f).is_some());
-		let (corner, size) = (self.corner(), draw::size(&self.layout));
-		let (theme, hover, focus) = (theme(), self.hover, self.focus);
-		let _ = self.panel.show_at(corner, size, self.scale, |canvas| {
-			draw_wifi::draw(canvas, &theme, page, &view, hover, focus);
-		});
-
-		let scale = f64::from(self.scale);
-		let place = |a: Area| access::Place {
-			left: f64::from(corner.0) + f64::from(a.x) * scale,
-			top: f64::from(corner.1) + f64::from(a.y) * scale,
-			width: f64::from(a.w) * scale,
-			height: f64::from(a.h) * scale,
-		};
-		let mut controls = Vec::new();
-		for p in &self.layout.places {
-			if let Target::Wifi(part) = p.target {
-				let (id, name, status, kind) = describe_part(page, part);
-				controls.push(access::Control {
-					id,
-					name,
-					status,
-					kind,
-					place: place(p.area),
-				});
-			}
-		}
-		// Behind the others, so their numbers stay those of the places.
-		for (n, name) in draw_wifi::words(page, &view).into_iter().enumerate() {
-			controls.push(access::Control {
-				id: format!("text-{n}"),
-				name,
-				status: String::new(),
-				kind: access::Kind::Text,
-				place: place(Area::default()),
-			});
-		}
-		let content = access::Content {
-			name: "Wi-Fi".into(),
-			controls,
-			focus: focus.and_then(|f| self.layout.places.iter().position(|p| p.target == f)),
-		};
-		access::show(self.panel.window(), content);
-	}
-
-	fn press_part(&mut self, part: Part, by_key: bool) -> Option<Then> {
-		let page = self.page.as_mut()?;
-		let (step, error) = (page.step, page.error);
-		let ask = page.press(part);
-		self.after(step, error, by_key);
-		match ask {
-			None => (),
-			Some(Ask::Leave) => {
-				self.close_page();
-				return None;
-			}
-			Some(Ask::Switch(on)) => {
-				let _ = self.switch.send((Tile::Wifi, on));
-			}
-			Some(Ask::OpenPage) => {
-				if wlan::open_page().is_ok() {
-					return Some(Then::Close);
-				}
-			}
-			Some(ask) => self.wish(Wish::Ask(ask)),
-		}
-		self.draw();
-		None
-	}
-
-	/// Moves the keyboard to where it is needed, and reads out what is new.
-	fn after(&mut self, step: Step, error: Option<&str>, by_key: bool) {
-		let Some(page) = &self.page else {
-			return;
-		};
-		if page.step != step {
-			let go = (by_key && page.step != Step::List).then_some(Part::Go);
-			self.focus = page.first_focus().or(go).map(Target::Wifi);
-			self.hover = None;
-		}
-		if let Some(text) = page.error.filter(|e| error != Some(*e)) {
-			access::announce(self.panel.window(), text);
-		}
-	}
-
-	pub fn wifi_news(&mut self, news: News) {
-		let Some(page) = &mut self.page else {
-			return;
-		};
-		let (step, error) = (page.step, page.error);
-		match news {
-			News::State(state) => {
-				if state == page.state {
-					return;
-				}
-				page.update(state);
-				let name = page.connected().map(|n| n.name.clone());
-				if let Some(tile) = self
-					.radios
-					.iter_mut()
-					.find(|r| r.tile == Tile::Wifi && r.on)
-				{
-					tile.detail = name.unwrap_or_else(|| "On".into());
-				}
-			}
-			News::Joined(profile) => {
-				page.joined(&profile);
-				access::announce(self.panel.window(), &format!("Connected to {profile}"));
-			}
-			News::NotJoined(profile, why) => page.not_joined(&profile, why),
-		}
-		self.after(step, error, false);
-		self.draw();
-	}
-
-	fn focused_field(&self) -> Option<Part> {
-		match self.focus {
-			Some(Target::Wifi(part @ (Part::Name | Part::Password))) => Some(part),
-			_ => None,
-		}
-	}
-
-	fn edit(&mut self, change: impl FnOnce(&mut Field)) {
-		let Some(part) = self.focused_field() else {
-			return;
-		};
-		if let Some(field) = self.page.as_mut().and_then(|p| p.field(part)) {
-			change(field);
-			self.draw();
-		}
-	}
-
-	fn click_field(&mut self, part: Part, x: f32) {
-		self.focus = Some(Target::Wifi(part));
-		let (Some(page), Some(area)) = (&self.page, self.layout.area(Target::Wifi(part))) else {
-			return;
-		};
-		let at = self
-			.panel
-			.measure(|canvas| draw_wifi::position(canvas, page, part, area.w, x - area.x));
-		// SAFETY: always works.
-		let shift = unsafe { GetKeyState(VK_SHIFT.0.into()) } < 0;
-		self.edit(|f| f.jump(at.map_or(Jump::End, Jump::To), shift));
-	}
-
-	/// One UTF-16 unit of typed text.
-	pub fn char(&mut self, unit: u16) {
-		let units: Vec<u16> = self.half.take().into_iter().chain([unit]).collect();
-		match String::from_utf16(&units) {
-			// Enter, Esc and so on come as characters too.
-			Ok(text) if text.chars().any(char::is_control) => (),
-			Ok(text) => self.edit(|f| f.insert(&text)),
-			Err(_) if (0xd800..0xdc00).contains(&unit) => self.half = Some(unit),
-			Err(_) => (),
-		}
-	}
-
-	/// From a screen reader, with the number of the control.
-	pub fn typed(&mut self, control: usize, text: &str) {
-		if let Some(place) = self.layout.places.get(control) {
-			self.focus = Some(place.target);
-			self.edit(|f| {
-				f.select_all();
-				f.insert(text);
-			});
-		}
-	}
-
-	/// Asks whether to forget a network.
-	pub fn right_click(&mut self, x: i32, y: i32) {
-		let (x, y) = self.at(x, y);
-		if let Some(Target::Wifi(Part::Network(at))) = self.layout.target(x, y) {
-			self.ask_forget(at, false);
-		}
-	}
-
-	fn ask_forget(&mut self, at: usize, by_key: bool) {
-		if let Some(page) = &mut self.page {
-			let step = page.step;
-			page.ask_forget(at);
-			self.after(step, None, by_key);
-			self.draw();
-		}
-	}
-
-	fn scroll_page(&mut self, delta: i16) {
-		self.scrolled += i32::from(delta);
-		let steps = self.scrolled / WHEEL_DELTA as i32;
-		self.scrolled %= WHEEL_DELTA as i32;
-		if let Some(page) = self
-			.page
-			.as_mut()
-			.filter(|p| p.step == Step::List && steps != 0)
-		{
-			page.scroll(-steps);
-			self.hover = None;
-			self.draw();
-		}
-	}
-
-	/// Goes through the list, also to what isn't on screen yet.
-	fn step_in_list(&mut self, down: bool) -> bool {
-		let (Some(page), Some(Target::Wifi(part))) = (&mut self.page, self.focus) else {
-			return false;
-		};
-		let choices = page.choices();
-		let Some(at) = choices.iter().position(|c| *c == part) else {
-			return false;
-		};
-		let to = if down {
-			Some(at + 1)
-		} else {
-			at.checked_sub(1)
-		};
-		let Some(to) = to.and_then(|to| choices.get(to)) else {
-			return false;
-		};
-		page.reveal(*to);
-		self.focus = Some(Target::Wifi(*to));
-		self.draw();
-		true
-	}
-
-	fn page_key(&mut self, key: VIRTUAL_KEY, shift: bool) -> Option<Then> {
-		// SAFETY: always works.
-		let held = |key: VIRTUAL_KEY| unsafe { GetKeyState(key.0.into()) } < 0;
-		// AltGr counts as both and types letters.
-		let ctrl = held(VK_CONTROL) && !held(VK_MENU);
-		let jump = |plain, word| if ctrl { word } else { plain };
-		let window = self.panel.window();
-		if let Some(part) = self.focused_field() {
-			let page = self.page.as_mut()?;
-			// Passwords stay out of the clipboard unless they can be seen.
-			let readable = part == Part::Name || page.visible;
-			let copy = |f: &Field| {
-				if readable && !f.selected().is_empty() {
-					clipboard::copy(window, f.selected());
-				}
-			};
-			match key {
-				VK_LEFT => self.edit(|f| f.jump(jump(Jump::Left, Jump::WordLeft), shift)),
-				VK_RIGHT => self.edit(|f| f.jump(jump(Jump::Right, Jump::WordRight), shift)),
-				VK_HOME => self.edit(|f| f.jump(Jump::Home, shift)),
-				VK_END => self.edit(|f| f.jump(Jump::End, shift)),
-				VK_BACK => self.edit(|f| f.remove(jump(Jump::Left, Jump::WordLeft))),
-				VK_DELETE => self.edit(|f| f.remove(jump(Jump::Right, Jump::WordRight))),
-				VK_A if ctrl => self.edit(Field::select_all),
-				VK_C if ctrl => self.edit(|f| copy(f)),
-				VK_X if ctrl && readable => self.edit(|f| {
-					copy(f);
-					f.insert("");
-				}),
-				VK_V if ctrl => {
-					if let Some(text) = clipboard::paste(window) {
-						self.edit(|f| f.insert(text.trim_end_matches(['\r', '\n'])));
-					}
-				}
-				VK_RETURN => return self.press_part(Part::Go, true),
-				VK_ESCAPE | VK_TAB | VK_UP | VK_DOWN => return self.move_on(key, shift),
-				_ => (),
-			}
-			return None;
-		}
-		match (key, self.focus) {
-			(VK_RETURN | VK_SPACE, Some(Target::Wifi(part))) => self.press_part(part, true),
-			(VK_DELETE, Some(Target::Wifi(Part::Network(at)))) => {
-				self.ask_forget(at, true);
-				None
-			}
-			_ => self.move_on(key, shift),
-		}
-	}
-
-	fn move_on(&mut self, key: VIRTUAL_KEY, shift: bool) -> Option<Then> {
-		let way = match key {
-			VK_ESCAPE => {
-				if self.page.as_mut()?.back() {
-					self.focus = None;
-					self.draw();
-				} else {
-					self.close_page();
-				}
-				return None;
-			}
-			VK_TAB if self.step_in_list(!shift) => return None,
-			VK_TAB => {
-				self.focus = self.layout.next(self.focus, shift);
-				self.draw();
-				return None;
-			}
-			VK_UP | VK_DOWN if self.step_in_list(key == VK_DOWN) => return None,
-			VK_UP => Way::Up,
-			VK_DOWN => Way::Down,
-			VK_LEFT => Way::Left,
-			VK_RIGHT => Way::Right,
-			_ => return None,
-		};
-		self.focus = match self.focus {
-			None => self.layout.next(None, false),
-			Some(from) => self.layout.neighbour(from, way).or(self.focus),
-		};
-		self.draw();
-		None
-	}
-}
-
-/// Id, name, status and kind for screen readers.
-fn describe_part(page: &Page, part: Part) -> (String, String, String, access::Kind) {
-	use access::Kind;
-	let (cancel, go) = page.buttons();
-	let field = |field: &Field, secret: bool| match secret {
-		true => draw_wifi::dots(field.text()),
-		false => field.text().into(),
-	};
-	let (id, name, status, kind) = match part {
-		Part::Back => ("back", "Back".into(), String::new(), Kind::Button),
-		Part::Switch => (
-			"switch",
-			"Wi-Fi".into(),
-			String::new(),
-			Kind::Switch(page.on),
-		),
-		Part::Card => ("connected", page.status(), String::new(), Kind::Button),
-		Part::Disconnect => {
-			let from = page.connected().map_or("", |n| &n.name);
-			("disconnect", "Disconnect".into(), from.into(), Kind::Button)
-		}
-		Part::Forget => {
-			let what = page.connected().map_or("", |n| &n.name);
-			("forget", "Forget".into(), what.into(), Kind::Button)
-		}
-		Part::Network(at) => {
-			let Some(network) = page.state.networks.get(at) else {
-				return (String::new(), String::new(), String::new(), Kind::Button);
-			};
-			let signal = ["", "weak signal", "good signal", "strong signal"];
-			let mut status = vec![page.detail(network)];
-			if matches!(network.lock, memphis_core::wifi::Lock::Password(_))
-				&& network.profile.is_none()
-			{
-				status.push("needs a password");
-			}
-			status.push(signal[usize::from(network.bars.min(3))]);
-			status.retain(|s| !s.is_empty());
-			let id = format!("network-{}", network.name);
-			return (id, network.name.clone(), status.join(", "), Kind::Button);
-		}
-		Part::Hidden => (
-			"hidden",
-			"Hidden network".into(),
-			String::new(),
-			Kind::Button,
-		),
-		Part::Name => (
-			"name",
-			"Name".into(),
-			field(&page.name, false),
-			Kind::Field { secret: false },
-		),
-		Part::Password => {
-			let secret = !page.visible;
-			(
-				"password",
-				"Password".into(),
-				field(&page.password, secret),
-				Kind::Field { secret },
-			)
-		}
-		Part::Eye => (
-			"show",
-			"Show password".into(),
-			String::new(),
-			Kind::Switch(page.visible),
-		),
-		Part::Auto => {
-			let name = "Join by itself next time".into();
-			("auto", name, String::new(), Kind::Switch(page.auto))
-		}
-		Part::Cancel => ("cancel", cancel.into(), String::new(), Kind::Button),
-		Part::Go => ("go", go.into(), String::new(), Kind::Button),
-	};
-	(id.into(), name, status, kind)
 }
 
 /// Until there is a settings app.

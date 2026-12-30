@@ -4,13 +4,17 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+#[cfg_attr(feature = "pretend", allow(dead_code))]
+mod bt;
 mod draw;
+mod draw_bluetooth;
 mod draw_wifi;
-#[cfg(feature = "pretend-wifi")]
+mod pieces;
+#[cfg(feature = "pretend")]
 mod pretend;
 mod radios;
 mod system;
-#[cfg_attr(feature = "pretend-wifi", allow(dead_code))]
+#[cfg_attr(feature = "pretend", allow(dead_code))]
 mod wlan;
 
 use std::{cell::RefCell, env, process::ExitCode};
@@ -37,6 +41,8 @@ const RADIOS: u32 = WM_APP + 2;
 
 /// A `Box<wlan::News>` is in `lparam`.
 const WIFI: u32 = WM_APP + 3;
+/// A `Box<bt::News>` is in `lparam`.
+const BLUETOOTH: u32 = WM_APP + 4;
 
 const OUTPUTS_TIMER: usize = 1;
 
@@ -235,6 +241,11 @@ unsafe extern "system" fn on_message(
 			// SAFETY: made for this message, which only comes from our thread.
 			let news = unsafe { Box::from_raw(lparam.0 as *mut wlan::News) };
 			with_app(|app| app.wifi_news(*news));
+		}
+		BLUETOOTH => {
+			// SAFETY: made for this message, which only comes from our thread.
+			let news = unsafe { Box::from_raw(lparam.0 as *mut bt::News) };
+			with_app(|app| app.bluetooth_news(*news));
 		}
 		access::PRESSED => finish(with_app(|app| app.pressed(wparam.0)).flatten()),
 		access::MOVED => {

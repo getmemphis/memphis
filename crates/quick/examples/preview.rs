@@ -5,11 +5,18 @@
 #[path = "../src/draw.rs"]
 mod draw;
 #[allow(dead_code)]
+#[path = "../src/draw_bluetooth.rs"]
+mod draw_bluetooth;
+#[allow(dead_code)]
 #[path = "../src/draw_wifi.rs"]
 mod draw_wifi;
+#[allow(dead_code)]
+#[path = "../src/pieces.rs"]
+mod pieces;
 
 use memphis_core::{
 	bar::{Battery, Volume},
+	bluetooth::{self, Device},
 	quick::{Layout, List, Power, Shown, Target, Tile},
 	wifi::{Access, Auth, Found, Link, Lock, Page, Part, Saved, State, Why, merge, only_saved},
 };
@@ -102,6 +109,22 @@ fn main() -> Result<()> {
 				preview::draw(look, draw::size(&view.layout), |canvas| {
 					let (hover, focus) = (part(hover), part(focus));
 					draw_wifi::draw(canvas, &look.theme, page, &view, hover, focus);
+				})
+			};
+			(*name, draw)
+		})
+		.collect();
+	states.extend(pages.iter().map(|(n, d)| (*n, d as _)));
+	let pages = bluetooth_pages();
+	let pages: Vec<_> = pages
+		.iter()
+		.map(|(name, page, hover, focus)| {
+			let draw = move |look: &Look| {
+				let view = page.layout();
+				let part = |p: &Option<bluetooth::Part>| p.map(Target::Bluetooth);
+				preview::draw(look, draw::size(&view.layout), |canvas| {
+					let (hover, focus) = (part(hover), part(focus));
+					draw_bluetooth::draw(canvas, &look.theme, page, &view, hover, focus);
 				})
 			};
 			(*name, draw)
@@ -222,6 +245,100 @@ fn wifi_pages() -> Scenes {
 		("step-forget", forget, None, Some(Part::Go)),
 		("step-no-internet", broken(Link::NoInternet), None, None),
 		("step-sign-in", broken(Link::SignIn), None, None),
+	]
+}
+
+type Things = Vec<(
+	&'static str,
+	bluetooth::Page,
+	Option<bluetooth::Part>,
+	Option<bluetooth::Part>,
+)>;
+
+fn bluetooth_pages() -> Things {
+	use bluetooth::{Kind, Part, Step};
+	let new = |name: &str, kind| Device {
+		id: name.into(),
+		name: name.into(),
+		kind,
+		..Device::default()
+	};
+	let paired = |name: &str, kind, connected, battery| Device {
+		paired: true,
+		connected,
+		battery,
+		sound: matches!(kind, Kind::Headphones | Kind::Speaker),
+		playing: name == "Headphones",
+		..new(name, kind)
+	};
+	let near = vec![
+		paired("Headphones", Kind::Headphones, true, Some(70)),
+		paired("Mouse", Kind::Mouse, true, Some(45)),
+		paired("Controller", Kind::Controller, true, Some(12)),
+		paired("Kitchen speaker", Kind::Speaker, false, None),
+		paired("Phone", Kind::Phone, false, None),
+		new("Keyboard K2", Kind::Keyboard),
+		new("Living room TV", Kind::Tv),
+	];
+	let page = |devices: &[Device], looking| {
+		let mut page = bluetooth::Page::new(true);
+		page.update(bluetooth::State {
+			devices: bluetooth::tidy(devices.to_vec()),
+			looking,
+		});
+		page
+	};
+	let at = |page: &bluetooth::Page, name: &str| {
+		let at = page.state.devices.iter().position(|d| d.name == name);
+		Part::Device(at.unwrap_or(0))
+	};
+	let list = || page(&near, true);
+	let pair = |name: &str, step| {
+		let mut page = list();
+		page.press(at(&page, name));
+		page.asked(name, step);
+		page
+	};
+	let not = |name: &str| {
+		let mut page = list();
+		page.press(at(&page, name));
+		page.done(name, false);
+		page
+	};
+	let mut busy = list();
+	busy.press(at(&busy, "Keyboard K2"));
+	let mut mouse = list();
+	mouse.press(at(&mouse, "Mouse"));
+	let mut forget = list();
+	forget.press(at(&forget, "Controller"));
+	forget.press(Part::Forget);
+	let mut agreed = pair("Living room TV", Step::Compare("715024".into()));
+	agreed.press(Part::Go);
+	let mut off = list();
+	off.press(Part::Switch);
+	let phone = at(&list(), "Phone");
+	vec![
+		("things", list(), Some(phone), None),
+		("things-pairing", busy, None, Some(phone)),
+		("things-mouse", mouse, None, Some(Part::Forget)),
+		("things-none", page(&[], false), None, None),
+		("things-off", off, None, None),
+		(
+			"thing-type",
+			pair("Keyboard K2", Step::Type("482913".into())),
+			None,
+			None,
+		),
+		(
+			"thing-compare",
+			pair("Living room TV", Step::Compare("715024".into())),
+			None,
+			Some(Part::Go),
+		),
+		("thing-agreed", agreed, None, None),
+		("thing-away", not("Kitchen speaker"), None, None),
+		("thing-not-paired", not("Living room TV"), None, None),
+		("thing-forget", forget, Some(Part::Go), None),
 	]
 }
 

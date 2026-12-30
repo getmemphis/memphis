@@ -4,20 +4,18 @@ use memphis_core::{
 	launcher::field::Field,
 	quick::Target,
 	svg::{self, Shape},
-	theme::{INK, PINK, Theme, YELLOW},
+	theme::{PINK, Theme, YELLOW},
 	wifi::{Line, Lock, Network, Page, Part, Step, View, signal},
 };
 use memphis_ui::{Align, Canvas, Font, Rect};
 
-use crate::draw::{frame, grown, line_shape, rect};
-
-macro_rules! icon {
-	($name:literal) => {
-		include_str!(concat!("../../../assets/icons/line/", $name, ".svg"))
-	};
-}
+use crate::{
+	draw::{frame, grown, line_shape, rect},
+	pieces::{Pieces, icon},
+};
 
 struct Drawer<'a> {
+	pieces: Pieces<'a>,
 	canvas: &'a Canvas<'a>,
 	theme: &'a Theme,
 	page: &'a Page,
@@ -38,6 +36,7 @@ pub fn draw(
 		_ => None,
 	};
 	let drawer = Drawer {
+		pieces: Pieces { canvas, theme },
 		canvas,
 		theme,
 		page,
@@ -111,13 +110,7 @@ impl Drawer<'_> {
 		} else {
 			290.0
 		};
-		let at = Rect {
-			x: 49.0,
-			y: 13.0,
-			w: room,
-			h: 36.0,
-		};
-		canvas.text(title, Font::Title, at, Align::Start, theme.text);
+		self.pieces.title(title, 49.0, room);
 		if let Some(network) = icon.filter(|n| n.bars > 0) {
 			self.signal((351.0, 17.0), 24.0, network.bars, theme.text, theme.line);
 		}
@@ -131,14 +124,12 @@ impl Drawer<'_> {
 		}
 		if let Some(note) = view.note {
 			let (strong, rest, icon) = page.note();
-			self.note_box(rect(note), icon, strong, rest);
+			self.pieces.note_box(rect(note), icon, strong, rest);
 		}
 		if let (Some(area), Some(error)) = (view.error, page.error) {
 			canvas.text(error, Font::Small, rect(area), Align::Start, theme.danger);
 		}
-		if let Some(thumb) = view.thumb {
-			canvas.fill_rounded(rect(thumb), 1.5, theme.outline);
-		}
+		self.pieces.thumb(view.thumb);
 		let (cancel, go) = page.buttons();
 		for place in &view.layout.places {
 			let Target::Wifi(part) = place.target else {
@@ -147,17 +138,10 @@ impl Drawer<'_> {
 			let at = rect(place.area);
 			let hover = self.hover == Some(part);
 			match part {
-				Part::Back => {
-					if hover {
-						canvas.fill_rounded(at, 10.0, theme.active);
-					}
-					let back = line_shape("M10 3L5 8L10 13");
-					let middle = (at.x + 10.0, at.y + 10.0);
-					canvas.line_icon(&[back], middle, 24.0, theme.text, None);
-				}
-				Part::Switch => self.switch(at),
-				Part::Disconnect => self.card_button(at, "Disconnect", hover),
-				Part::Forget => self.card_button(at, "Forget", hover),
+				Part::Back => self.pieces.back(at, hover),
+				Part::Switch => self.pieces.switch(at, page.on),
+				Part::Disconnect => self.pieces.card_button(at, "Disconnect", hover),
+				Part::Forget => self.pieces.card_button(at, "Forget", hover),
 				Part::Name | Part::Password => self.field(at, part),
 				Part::Eye => {
 					// It is inside of the field.
@@ -168,11 +152,15 @@ impl Drawer<'_> {
 					if hover && theme.plain_icons {
 						canvas.outline_rounded(inside, 5.0, 1.0, theme.text);
 					}
-					self.icon(icon!("show"), (at.x + 11.0, at.y + 11.0), 18.0, theme.text);
+					self.pieces
+						.icon(icon!("show"), (at.x + 11.0, at.y + 11.0), 18.0, theme.text);
 				}
 				Part::Auto => self.tick(at),
-				Part::Cancel => self.button(at, cancel, false, hover),
-				Part::Go => self.button(at, go, true, hover),
+				Part::Cancel => self.pieces.button(at, cancel, false, false, hover),
+				Part::Go => {
+					let waits = page.joining.is_some();
+					self.pieces.button(at, go, true, waits, hover);
+				}
 				Part::Card | Part::Network(_) | Part::Hidden => (),
 			}
 			// Fields show it themselves.
@@ -190,12 +178,6 @@ impl Drawer<'_> {
 				canvas.outline_rounded(grown(at, by), corner, 2.0, color);
 			}
 		}
-	}
-
-	fn icon(&self, icon: &str, at: (f32, f32), size: f32, line: u32) {
-		let fill = (!self.theme.plain_icons).then_some(self.theme.accent);
-		let icon = svg::line(icon).unwrap_or_default();
-		self.canvas.line_icon(&icon, at, size, line, fill);
 	}
 
 	fn signal(&self, at: (f32, f32), size: f32, bars: u8, on: u32, off: u32) {
@@ -219,25 +201,6 @@ impl Drawer<'_> {
 			};
 			self.canvas.line_icon(&[part], at, size, 0, Some(color));
 		}
-	}
-
-	fn switch(&self, at: Rect) {
-		let (canvas, theme) = (self.canvas, self.theme);
-		let on = self.page.on;
-		let (back, edge, knob) = match on {
-			true => (theme.action, theme.action, theme.on_action),
-			false => (theme.card, theme.outline, theme.text_muted),
-		};
-		let body = grown(at, -1.0);
-		canvas.fill_rounded(body, 11.0, back);
-		canvas.outline_rounded(body, 11.0, 1.5, edge);
-		let knob_at = Rect {
-			x: at.x + if on { 25.0 } else { 5.0 },
-			y: at.y + 5.0,
-			w: 14.0,
-			h: 14.0,
-		};
-		canvas.fill_rounded(knob_at, 7.0, knob);
 	}
 
 	fn card(&self, at: Rect, network: &Network) {
@@ -274,38 +237,6 @@ impl Drawer<'_> {
 		);
 		let status = self.page.status();
 		canvas.text(&status, Font::Small, row(31.0, 17.0), Align::Start, on);
-	}
-
-	fn card_button(&self, at: Rect, name: &str, hover: bool) {
-		let (canvas, theme) = (self.canvas, self.theme);
-		let (back, text) = match theme.plain_icons {
-			true => (theme.card, theme.text),
-			false => (INK, 0xffffff),
-		};
-		canvas.fill_rounded(at, 8.0, back);
-		if hover {
-			canvas.outline_rounded(grown(at, -3.0), 5.0, 1.0, text);
-		}
-		canvas.text(name, Font::NoteStrong, at, Align::Center, text);
-	}
-
-	fn button(&self, at: Rect, name: &str, main: bool, hover: bool) {
-		let (canvas, theme) = (self.canvas, self.theme);
-		let waits = main && self.page.joining.is_some();
-		let (back, text) = match (main, waits) {
-			(true, false) => (theme.action, theme.on_action),
-			(true, true) => (theme.active, theme.text_muted),
-			_ if hover => (theme.active, theme.text),
-			_ => (theme.card, theme.text),
-		};
-		canvas.fill_rounded(at, 8.0, back);
-		if !main || theme.plain_icons {
-			canvas.outline_rounded(at, 8.0, 1.0, theme.outline);
-		}
-		if hover && !waits && (main || theme.plain_icons) {
-			canvas.outline_rounded(grown(at, -3.0), 5.0, 1.0, text);
-		}
-		canvas.text(name, Font::NoteStrong, at, Align::Center, text);
 	}
 
 	fn tick(&self, at: Rect) {
@@ -402,41 +333,6 @@ impl Drawer<'_> {
 		});
 	}
 
-	fn note_box(&self, at: Rect, warns: bool, strong: &str, rest: [&str; 2]) {
-		let (canvas, theme) = (self.canvas, self.theme);
-		let text = match theme.plain_icons {
-			true => {
-				canvas.outline_rounded(at, 8.0, 1.0, theme.text);
-				theme.text
-			}
-			false => {
-				canvas.fill_rounded(at, 8.0, YELLOW);
-				INK
-			}
-		};
-		let lines = 1 + rest.iter().filter(|r| !r.is_empty()).count();
-		let mut y = at.y + (at.h - 18.0 * lines as f32) / 2.0;
-		let icon = if warns {
-			icon!("warning")
-		} else {
-			icon!("lock")
-		};
-		let icon = svg::line(icon).unwrap_or_default();
-		let fill = (!theme.plain_icons).then_some(PINK);
-		canvas.line_icon(&icon, (at.x + 12.0, y), 20.0, text, fill);
-		let rows = [(strong, Font::NoteStrong)].into_iter();
-		for (words, font) in rows.chain(rest.map(|r| (r, Font::Note))) {
-			let row = Rect {
-				x: at.x + 42.0,
-				y,
-				w: at.w - 50.0,
-				h: 18.0,
-			};
-			canvas.text(words, font, row, Align::Start, text);
-			y += 18.0;
-		}
-	}
-
 	fn line(&self, line: Line, at: Rect) {
 		let (canvas, theme, page) = (self.canvas, self.theme, self.page);
 		let row = |x: f32, y: f32, h: f32| Rect {
@@ -451,20 +347,11 @@ impl Drawer<'_> {
 			_ => false,
 		};
 		if hover {
-			canvas.fill_rounded(at, 10.0, theme.active);
-			if theme.plain_icons {
-				canvas.outline_rounded(at, 10.0, 1.0, theme.text);
-			}
+			self.pieces.hovered(at);
 		}
 		match line {
-			Line::Heading(text) => {
-				let at = row(8.0, 11.0, 17.0);
-				canvas.text(text, Font::Small, at, Align::Start, theme.text_muted);
-			}
-			Line::Says(text) => {
-				let at = row(8.0, 0.0, at.h);
-				canvas.text(text, Font::Note, at, Align::Start, theme.text_muted);
-			}
+			Line::Heading(text) => self.pieces.heading(text, at, Align::Start),
+			Line::Says(text) => self.pieces.says(text, at),
 			Line::Note(note) => {
 				let (strong, rest, _) = note.words();
 				let place = Rect {
@@ -473,7 +360,7 @@ impl Drawer<'_> {
 					w: at.w - 16.0,
 					h: at.h - 14.0,
 				};
-				self.note_box(place, true, strong, rest);
+				self.pieces.note_box(place, true, strong, rest);
 			}
 			Line::Network(n) => {
 				let Some(network) = page.state.networks.get(n) else {
@@ -492,11 +379,13 @@ impl Drawer<'_> {
 				canvas.text(detail, Font::Small, below, Align::Start, theme.text_muted);
 				if matches!(network.lock, Lock::Password(_) | Lock::Account) {
 					let place = (at.x + at.w - 28.0, at.y + 18.0);
-					self.icon(icon!("lock"), place, 16.0, theme.text_muted);
+					self.pieces
+						.icon(icon!("lock"), place, 16.0, theme.text_muted);
 				}
 			}
 			Line::Hidden => {
-				self.icon(icon!("add"), (at.x + 12.0, at.y + 15.0), 22.0, theme.text);
+				self.pieces
+					.icon(icon!("add"), (at.x + 12.0, at.y + 15.0), 22.0, theme.text);
 				let at = row(48.0, 0.0, at.h);
 				canvas.text("Hidden network", Font::Note, at, Align::Start, theme.text);
 			}

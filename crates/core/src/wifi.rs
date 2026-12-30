@@ -5,7 +5,8 @@ use std::{cmp::Reverse, collections::HashMap, fmt::Write};
 
 use crate::{
 	launcher::field::Field,
-	quick::{Area, Layout, MOST_HEIGHT, Place, Target, WIDTH},
+	page::{self, BOTTOM, Lines, area},
+	quick::{Area, Layout, Place, Target, WIDTH},
 	svg::Segment,
 };
 
@@ -324,15 +325,6 @@ impl Page {
 		self.state.networks.iter().find(|n| n.connected)
 	}
 
-	/// What should have the keyboard when the step begins.
-	pub fn first_focus(&self) -> Option<Part> {
-		match self.step {
-			Step::Password => Some(Part::Password),
-			Step::Hidden => Some(Part::Name),
-			_ => None,
-		}
-	}
-
 	pub fn field(&mut self, part: Part) -> Option<&mut Field> {
 		match part {
 			Part::Name => Some(&mut self.name),
@@ -410,14 +402,6 @@ impl Page {
 		};
 		self.go_to(step, Some(network));
 		None
-	}
-
-	/// For a network that isn't connected.
-	pub fn ask_forget(&mut self, at: usize) {
-		let network = self.state.networks.get(at);
-		if let Some(network) = network.filter(|n| n.profile.is_some()) {
-			self.go_to(Step::Forget, Some(network.clone()));
-		}
 	}
 
 	/// The blue button.
@@ -572,70 +556,14 @@ impl Page {
 		lines
 	}
 
-	/// Moves the list, `by` lines down.
-	pub fn scroll(&mut self, by: i32) {
-		let first = self.first as i32 + by;
-		self.first = first.clamp(0, self.last_first() as i32) as usize;
-	}
-
-	/// Moves the list until this is on screen.
-	pub fn reveal(&mut self, part: Part) {
-		let wanted = |l: &Line| match (l, part) {
-			(Line::Network(a), Part::Network(b)) => *a == b,
-			(Line::Hidden, Part::Hidden) => true,
-			_ => false,
-		};
-		let Some(at) = self.lines().iter().position(wanted) else {
-			return;
-		};
-		if at < self.first {
-			self.first = at;
-			// Together with the heading.
-			if at > 0 && matches!(self.lines()[at - 1], Line::Heading(_)) {
-				self.first -= 1;
-			}
+	fn list(&self) -> Lines {
+		Lines {
+			heights: self.lines().iter().map(Line::height).collect(),
+			top: match self.on && self.connected().is_some() {
+				true => 165.0,
+				false => 57.0,
+			},
 		}
-		while self.first < at && !self.shown().contains(&at) {
-			self.first += 1;
-		}
-	}
-
-	/// Whatever can be chosen in the list, on screen or not.
-	pub fn choices(&self) -> Vec<Part> {
-		let part = |l: Line| match l {
-			Line::Network(at) => Some(Part::Network(at)),
-			Line::Hidden => Some(Part::Hidden),
-			_ => None,
-		};
-		self.lines().into_iter().filter_map(part).collect()
-	}
-
-	fn top(&self) -> f32 {
-		match self.on && self.connected().is_some() {
-			true => 165.0,
-			false => 57.0,
-		}
-	}
-
-	/// Which lines fit, beginning with the first.
-	fn shown(&self) -> std::ops::Range<usize> {
-		let mut room = MOST_HEIGHT - BOTTOM - self.top();
-		let lines = self.lines();
-		let fits = lines[self.first.min(lines.len())..].iter().take_while(|l| {
-			room -= l.height();
-			room >= 0.0
-		});
-		self.first..self.first + fits.count()
-	}
-
-	fn last_first(&self) -> usize {
-		let mut room = MOST_HEIGHT - BOTTOM - self.top();
-		let lines = self.lines();
-		let fits = lines.iter().rev().take_while(|l| {
-			room -= l.height();
-			room >= 0.0
-		});
-		lines.len() - fits.count()
 	}
 
 	pub fn layout(&self) -> View {
@@ -654,8 +582,9 @@ impl Page {
 			view.add(Part::Disconnect, 25.0, 117.0, 167.0, 36.0);
 			view.add(Part::Forget, 200.0, 117.0, 167.0, 36.0);
 		}
-		let mut y = self.top();
-		let (lines, shown) = (self.lines(), self.shown());
+		let (lines, list) = (self.lines(), self.list());
+		let shown = list.shown(self.first);
+		let mut y = list.top;
 		for line in &lines[shown.clone()] {
 			let place = area(9.0, y, WIDTH - 18.0, line.height());
 			match line {
@@ -666,13 +595,7 @@ impl Page {
 			view.lines.push((*line, place));
 			y += line.height();
 		}
-		let count = lines.len();
-		if shown.len() < count {
-			let (top, all) = (self.top() + 8.0, y - self.top() - 16.0);
-			let share = |n: usize| all * n as f32 / count as f32;
-			let (from, long) = (share(shown.start), share(shown.len()));
-			view.thumb = Some(area(WIDTH - 7.0, top + from, 3.0, long));
-		}
+		view.thumb = list.thumb(&shown, y);
 		view.layout.height = y + BOTTOM;
 		view.layout.footer = view.layout.height;
 		view
@@ -813,7 +736,68 @@ impl Page {
 	}
 }
 
-const BOTTOM: f32 = 8.0;
+impl page::Page for Page {
+	fn step(&self) -> usize {
+		self.step as usize
+	}
+
+	fn first_focus(&self) -> Option<Target> {
+		match self.step {
+			Step::Password => Some(Target::Wifi(Part::Password)),
+			Step::Hidden => Some(Target::Wifi(Part::Name)),
+			_ => None,
+		}
+	}
+
+	fn go_target(&self) -> Target {
+		Target::Wifi(Part::Go)
+	}
+
+	fn back_target(&self) -> Target {
+		Target::Wifi(Part::Back)
+	}
+
+	fn error(&self) -> Option<String> {
+		self.error.map(Into::into)
+	}
+
+	fn scroll(&mut self, by: i32) {
+		self.first = self.list().scrolled(self.first, by);
+	}
+
+	fn reveal(&mut self, target: Target) {
+		let wanted = match target {
+			Target::Wifi(Part::Network(at)) => Line::Network(at),
+			Target::Wifi(Part::Hidden) => Line::Hidden,
+			_ => return,
+		};
+		let lines = self.lines();
+		if let Some(at) = lines.iter().position(|l| *l == wanted) {
+			let heading = at > 0 && matches!(lines[at - 1], Line::Heading(_));
+			self.first = self.list().revealed(self.first, at, heading);
+		}
+	}
+
+	fn choices(&self) -> Vec<Target> {
+		let part = |l: Line| match l {
+			Line::Network(at) => Some(Target::Wifi(Part::Network(at))),
+			Line::Hidden => Some(Target::Wifi(Part::Hidden)),
+			_ => None,
+		};
+		self.lines().into_iter().filter_map(part).collect()
+	}
+
+	/// For a network that isn't connected.
+	fn ask_forget(&mut self, target: Target) {
+		let Target::Wifi(Part::Network(at)) = target else {
+			return;
+		};
+		let network = self.state.networks.get(at);
+		if let Some(network) = network.filter(|n| n.profile.is_some()) {
+			self.go_to(Step::Forget, Some(network.clone()));
+		}
+	}
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Note {
@@ -895,10 +879,6 @@ impl Default for View {
 	}
 }
 
-fn area(x: f32, y: f32, w: f32, h: f32) -> Area {
-	Area { x, y, w, h }
-}
-
 impl View {
 	fn add(&mut self, part: Part, x: f32, y: f32, w: f32, h: f32) {
 		self.add_area(part, area(x, y, w, h));
@@ -947,6 +927,7 @@ pub fn signal() -> [Vec<Segment>; 3] {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crate::{page::Page as _, quick::MOST_HEIGHT};
 
 	const WPA2: Lock = Lock::Password(Auth::Wpa2);
 
@@ -1047,7 +1028,7 @@ mod tests {
 		assert_eq!(page.press(at(&page, "Upstairs")), None);
 		assert_eq!(
 			(page.step, page.first_focus()),
-			(Step::Password, Some(Part::Password))
+			(Step::Password, Some(Target::Wifi(Part::Password)))
 		);
 		page.password.insert("short");
 		assert_eq!(page.press(Part::Go), None);
@@ -1117,11 +1098,11 @@ mod tests {
 		let (Part::Network(home), Part::Network(new)) = (home, new) else {
 			unreachable!()
 		};
-		page.ask_forget(new);
+		page.ask_forget(Target::Wifi(Part::Network(new)));
 		assert_eq!(page.step, Step::List);
-		page.ask_forget(home);
+		page.ask_forget(Target::Wifi(Part::Network(home)));
 		assert_eq!(page.press(Part::Cancel), None);
-		page.ask_forget(home);
+		page.ask_forget(Target::Wifi(Part::Network(home)));
 		assert_eq!(page.press(Part::Go), Some(Ask::Forget("Home".into())));
 	}
 
@@ -1156,12 +1137,12 @@ mod tests {
 		for part in page.choices() {
 			page.reveal(part);
 			let view = page.layout();
-			assert!(view.layout.area(Target::Wifi(part)).is_some(), "{part:?}");
+			assert!(view.layout.area(part).is_some(), "{part:?}");
 			assert!(view.layout.height <= MOST_HEIGHT && view.thumb.is_some());
 		}
 		page.scroll(100);
 		let end = page.first;
-		page.reveal(Part::Hidden);
+		page.reveal(Target::Wifi(Part::Hidden));
 		assert_eq!(page.first, end);
 		page.scroll(-100);
 		assert_eq!(page.first, 0);
@@ -1221,6 +1202,9 @@ mod tests {
 		page.state.networks = only_saved(&saved, Some("B"));
 		assert_eq!(page.connected().unwrap().name, "B");
 		assert_eq!(page.lines()[0], Line::Note(Note::NoAccess));
-		assert_eq!(page.choices(), [Part::Network(1), Part::Hidden]);
+		assert_eq!(
+			page.choices(),
+			[Part::Network(1), Part::Hidden].map(Target::Wifi)
+		);
 	}
 }
