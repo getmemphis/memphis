@@ -1,7 +1,9 @@
+use std::path::Path;
+
 use memphis_core::{
 	config::LauncherConfig,
 	launcher::{Entry, Group, Icon, Mode, finder::Finder, history::History},
-	shell::{Setting, command_line, setting},
+	shell::{Setting, command_line, memphis_in, setting},
 };
 use memphis_win::shell;
 use windows::{
@@ -14,7 +16,10 @@ use windows::{
 };
 
 use super::Source;
-use crate::open::{Action, How};
+use crate::{
+	ask::may_end,
+	open::{Action, How},
+};
 
 pub struct Power {
 	wm: Option<HWND>,
@@ -137,7 +142,11 @@ fn current() -> std::result::Result<(String, Setting), String> {
 fn use_shell() -> String {
 	let change = || {
 		let (exe, now) = current()?;
-		if let Setting::Other(other) = now {
+		// Nobody can turn off a memphis that was moved or deleted.
+		let is_gone = |old: &str| memphis_in(old).is_some_and(|exe| !Path::new(&exe).exists());
+		if let Setting::Other(other) = now
+			&& !is_gone(&other)
+		{
 			return Ok(format!(
 				"Another program is already set as your shell:\n{other}\n\nTurn it off there first."
 			));
@@ -164,6 +173,9 @@ fn did_not_work(reason: String) -> String {
 }
 
 fn end(how: EXIT_WINDOWS_FLAGS) -> Result<()> {
+	if !shell::taskbar_is_open() && !may_end(how == EWX_LOGOFF) {
+		return Ok(());
+	}
 	may_shut_down()?;
 	let reason = SHTDN_REASON_MAJOR_OTHER | SHTDN_REASON_FLAG_PLANNED;
 	// SAFETY: always works or fails harmlessly.

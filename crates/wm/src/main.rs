@@ -11,7 +11,7 @@ mod shell;
 mod watch;
 mod windows;
 
-use std::{cell::RefCell, env, mem, panic, process::ExitCode, ptr};
+use std::{cell::RefCell, env, mem, panic, process::ExitCode, ptr, time::Duration};
 
 use memphis_core::{
 	config::{Config, DEFAULT},
@@ -40,6 +40,9 @@ const RELOAD_TIMER: usize = 2;
 const RELOAD_AFTER_MS: u32 = 200;
 /// Editors can keep the file locked or missing for a while.
 const RELOAD_TRIES: u32 = 10;
+
+/// Starts memphis.exe again.
+const WATCH_TIMER: usize = 3;
 
 struct App {
 	manager: Manager,
@@ -133,7 +136,10 @@ unsafe fn run(args: &Args) -> bool {
 		message_loop(window);
 		manager::rescue();
 		// Gives the shortcuts back.
-		APP.set(None);
+		let watch = APP.take().and_then(|app| app.watch);
+		if let Some(watch) = watch {
+			watch.finish();
+		}
 		true
 	}
 }
@@ -154,7 +160,7 @@ unsafe fn message_loop(window: HWND) {
 				(
 					app.and_then(|a| a.file.changed_event()),
 					app.and_then(|a| a.launcher.process()),
-					app.and_then(|a| Some(a.watch.as_ref()?.process())),
+					app.and_then(|a| a.watch.as_ref()?.process()),
 				)
 			});
 			let handles: Vec<_> = [changed, launcher, watched].into_iter().flatten().collect();
@@ -173,10 +179,8 @@ unsafe fn message_loop(window: HWND) {
 					}
 				});
 			} else if signaled.is_some() && signaled == watched {
-				let watch = APP.with_borrow_mut(|app| app.as_mut()?.watch.take());
-				if watch.is_some_and(|w| w.restart()) {
-					windows::close(window);
-				}
+				let after = APP.with_borrow_mut(|app| Some(app.as_mut()?.watch.as_mut()?.ended()));
+				start_watch_timer(window, after.unwrap_or_default());
 			} else if signaled.is_some() {
 				APP.with_borrow_mut(|app| {
 					if let Some(app) = app {
@@ -254,6 +258,11 @@ impl App {
 	}
 }
 
+fn start_watch_timer(window: HWND, after: Duration) {
+	// SAFETY: a timer on our own window.
+	unsafe { SetTimer(window, WATCH_TIMER, after.as_millis() as u32, None) };
+}
+
 /// Runs `change`, then lays everything out once.
 fn with_app(window: HWND, change: impl FnOnce(&mut App)) {
 	let moved = APP.with(|cell| {
@@ -305,6 +314,16 @@ unsafe extern "system" fn on_message(
 			// SAFETY: our own window and timer.
 			unsafe { KillTimer(window, RELOAD_TIMER) };
 			with_app(window, |app| app.load_config(window));
+		}
+		WM_TIMER if wparam == WATCH_TIMER => {
+			// SAFETY: our own window and timer.
+			unsafe { KillTimer(window, WATCH_TIMER) };
+			let restart = APP.with_borrow_mut(|app| Some(app.as_mut()?.watch.as_mut()?.restart()));
+			match restart {
+				Some(Ok(())) => windows::close(window),
+				Some(Err(after)) => start_watch_timer(window, after),
+				None => (),
+			}
 		}
 		launcher::WM_READY => with_app(window, |app| app.launcher.ready(wparam as HWND)),
 		WM_HOTKEY => with_app(window, |app| app.press(window, wparam)),

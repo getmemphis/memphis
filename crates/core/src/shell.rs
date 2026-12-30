@@ -1,7 +1,10 @@
 //! memphis as the Windows shell: how its programs start each other, and what
 //! happens when one of them ends.
 
-use crate::crash::{ENDED_BY_WINDOWS, is_crash};
+use crate::{
+	autostart::split,
+	crash::{ENDED_BY_WINDOWS, is_crash},
+};
 
 /// memphis is the shell, there is no explorer to fall back on.
 pub const SHELL: &str = "--shell";
@@ -58,7 +61,7 @@ pub enum Setting {
 
 pub fn setting(value: Option<&str>, exe: &str) -> Setting {
 	let value = value.unwrap_or_default().trim();
-	if value.is_empty() {
+	if value.is_empty() || is_explorer(value) {
 		return Setting::Off;
 	}
 	let (lower, exe) = (value.to_lowercase(), exe.to_lowercase());
@@ -74,10 +77,30 @@ pub fn setting(value: Option<&str>, exe: &str) -> Setting {
 	}
 }
 
+/// Some tools write down what is the default anyway.
+fn is_explorer(value: &str) -> bool {
+	let Some((program, _)) = split(value) else {
+		return false;
+	};
+	program
+		.rsplit('\\')
+		.next()
+		.is_some_and(|name| name.eq_ignore_ascii_case("explorer.exe"))
+}
+
+/// The memphis.exe that a `Shell` value starts.
+pub fn memphis_in(value: &str) -> Option<String> {
+	let (program, _) = split(value)?;
+	let is_memphis = program.to_lowercase().ends_with(r"\memphis.exe");
+	is_memphis.then_some(program)
+}
+
 /// What memphis.exe does after the window manager ended.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Next {
 	End,
+	/// Signing out can still be cancelled, and then it has to come back.
+	WaitForShutdown,
 	/// It was closed on purpose, and nothing else would be on screen.
 	OpenExplorer,
 	StartAgain,
@@ -91,10 +114,12 @@ pub fn after_exit(code: Option<i32>, shutting_down: bool, shell: bool, too_often
 		} else {
 			Next::StartAgain
 		}
-	} else if shell && !shutting_down && code != Some(ENDED_BY_WINDOWS) {
-		Next::OpenExplorer
-	} else {
+	} else if !shell {
 		Next::End
+	} else if shutting_down || code == Some(ENDED_BY_WINDOWS) {
+		Next::WaitForShutdown
+	} else {
+		Next::OpenExplorer
 	}
 }
 
@@ -144,11 +169,33 @@ mod tests {
 		assert_eq!(setting(Some(&ours.to_uppercase()), EXE), Setting::On);
 		assert_eq!(setting(Some(&format!("{EXE} --shell")), EXE), Setting::On);
 		for other in [
-			"explorer.exe",
+			"other.exe",
+			r"C:\Windows\myexplorer.exe",
 			r#""D:\old\memphis.exe" --shell"#,
 			&format!("{EXE}2"),
 		] {
 			assert_eq!(setting(Some(other), EXE), Setting::Other(other.into()));
+		}
+	}
+
+	#[test]
+	fn explorer_is_no_other_shell() {
+		for explorer in [
+			"explorer.exe",
+			r"C:\WINDOWS\Explorer.EXE",
+			"\"explorer.exe\"",
+		] {
+			assert_eq!(setting(Some(explorer), EXE), Setting::Off, "{explorer}");
+		}
+	}
+
+	#[test]
+	fn another_memphis() {
+		let old = r"D:\my games\Memphis.exe";
+		assert_eq!(memphis_in(&format!("\"{old}\" --shell")), Some(old.into()));
+		assert_eq!(memphis_in(&format!("{old} --shell")), Some(old.into()));
+		for other in ["other.exe", r"C:\notmemphis.exe", "memphis.exe", ""] {
+			assert_eq!(memphis_in(other), None, "{other}");
 		}
 	}
 
@@ -161,9 +208,15 @@ mod tests {
 		assert_eq!(next(Some(1), false, false, false), Next::StartAgain);
 		assert_eq!(next(None, false, true, true), Next::RollBack);
 		for code in [Some(0), Some(1), None] {
-			assert_eq!(next(code, true, true, true), Next::End, "shutting down");
+			assert_eq!(next(code, true, false, true), Next::End);
+			// Someone can still cancel it.
+			assert_eq!(next(code, true, true, true), Next::WaitForShutdown);
 		}
 		let ended_by_windows = Some(0x4001_0004);
-		assert_eq!(next(ended_by_windows, false, true, false), Next::End);
+		assert_eq!(next(ended_by_windows, false, false, false), Next::End);
+		assert_eq!(
+			next(ended_by_windows, false, true, false),
+			Next::WaitForShutdown
+		);
 	}
 }

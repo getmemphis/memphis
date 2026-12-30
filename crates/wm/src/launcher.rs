@@ -6,6 +6,7 @@ use std::{
 };
 
 use memphis_core::{config::Bind, crash::CrashCounter, desktop::Action, geometry::Rect};
+use memphis_win::shell::shutting_down;
 use windows_sys::Win32::{
 	Foundation::{HANDLE, HWND, RECT},
 	Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromRect},
@@ -129,7 +130,8 @@ impl Launcher {
 	/// Starts it again, unless it keeps crashing. Then the next press does.
 	pub fn ended(&mut self) {
 		self.running = None;
-		if self.wanted && !self.crashes.record(self.since.elapsed()) {
+		// At a shutdown the next press starts it, if there is one.
+		if self.wanted && !shutting_down() && !self.crashes.record(self.since.elapsed()) {
 			let _ = self.start();
 		}
 	}

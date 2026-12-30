@@ -6,7 +6,7 @@
 use std::{
 	env, fs,
 	process::{self, Command, ExitCode},
-	ptr,
+	ptr, thread,
 	time::{Duration, Instant},
 };
 
@@ -19,9 +19,7 @@ use memphis_core::{
 use memphis_win::{claim_single_instance, shell, wide};
 use windows_sys::Win32::{
 	System::Threading::SetProcessShutdownParameters,
-	UI::WindowsAndMessaging::{
-		GetSystemMetrics, MB_ICONERROR, MB_OK, MessageBoxW, SM_SHUTTINGDOWN,
-	},
+	UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW},
 };
 
 /// Raise this when a release needs something only a newer memphis.exe has.
@@ -29,6 +27,9 @@ const STUB_VERSION: u32 = 2;
 
 /// Windows ends programs with a higher level first; the default is 0x280.
 const SHUTDOWN_LEVEL: u32 = 0x3ff;
+/// The shell has to stay for the others, or Windows doesn't wait for them to
+/// save. The window manager goes last.
+const SHELL_SHUTDOWN_LEVEL: u32 = 0x110;
 
 /// How long the last window manager gets to put the windows back.
 const HANDOVER: Duration = Duration::from_secs(5);
@@ -41,9 +42,14 @@ fn main() -> ExitCode {
 	if !claim_single_instance("Local\\memphis-stub") {
 		return ExitCode::SUCCESS;
 	}
+	let level = if args.shell {
+		SHELL_SHUTDOWN_LEVEL
+	} else {
+		SHUTDOWN_LEVEL
+	};
 	// Go before the window manager at logoff, so nothing restarts it.
 	// SAFETY: takes no pointers.
-	unsafe { SetProcessShutdownParameters(SHUTDOWN_LEVEL, 0) };
+	unsafe { SetProcessShutdownParameters(level, 0) };
 	let Err(message) = run(&args) else {
 		return ExitCode::SUCCESS;
 	};
@@ -97,8 +103,7 @@ fn run(args: &Args) -> Result<(), String> {
 			wm.arg(SIGN_IN);
 		}
 		let code = wm.status().ok().and_then(|s| s.code());
-		// SAFETY: takes no pointers.
-		let shutting_down = unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) } != 0;
+		let shutting_down = shell::shutting_down();
 		let too_often = is_crash(code, shutting_down) && crashes.record(started.elapsed());
 		match after_exit(code, shutting_down, args.shell, too_often) {
 			Next::End => return Ok(()),
@@ -106,6 +111,13 @@ fn run(args: &Args) -> Result<(), String> {
 				shell::open_explorer();
 				return Ok(());
 			}
+			// Windows ends this program too, unless someone cancels.
+			Next::WaitForShutdown => loop {
+				thread::sleep(Duration::from_secs(1));
+				if !shell::shutting_down() {
+					break;
+				}
+			},
 			Next::StartAgain => (),
 			Next::RollBack => {
 				version = state

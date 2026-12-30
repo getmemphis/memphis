@@ -23,7 +23,7 @@ use windows_sys::Win32::{
 			SYNCHRONIZATION_SYNCHRONIZE, SetEvent, WaitForSingleObject,
 		},
 	},
-	UI::WindowsAndMessaging::FindWindowW,
+	UI::WindowsAndMessaging::{FindWindowW, GetSystemMetrics, SM_SHUTTINGDOWN},
 };
 
 use crate::wide;
@@ -162,6 +162,12 @@ pub fn sign_out() -> io::Result<()> {
 		0 => Err(io::Error::last_os_error()),
 		_ => Ok(()),
 	}
+}
+
+/// Someone signs out, restarts or shuts down, and didn't cancel that yet.
+pub fn shutting_down() -> bool {
+	// SAFETY: takes no pointers.
+	unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
 }
 
 /// Waits for a process to end. Fine if it is gone already.
