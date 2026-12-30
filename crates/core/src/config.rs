@@ -111,15 +111,14 @@ fn mistake<T>(node: &KdlNode, message: impl Into<String>) -> Parsed<T> {
 }
 
 impl Config {
-	/// `shell` tells whether memphis runs instead of explorer.
-	pub fn parse(text: &str, shell: bool) -> Result<Self, ConfigError> {
+	pub fn parse(text: &str) -> Result<Self, ConfigError> {
 		let text = text.trim_start_matches('\u{feff}');
 		let in_line = |e: Mistake| ConfigError {
 			line: 1 + text.bytes().take(e.at).filter(|b| *b == b'\n').count(),
 			message: e.message,
 		};
 		let own = document(text).map_err(in_line)?;
-		let config = read(&own, shell).map_err(in_line)?;
+		let config = read(&own).map_err(in_line)?;
 		Ok(config)
 	}
 
@@ -145,7 +144,7 @@ fn document(text: &str) -> Parsed<KdlDocument> {
 	})
 }
 
-fn read(doc: &KdlDocument, shell: bool) -> Parsed<Config> {
+fn read(doc: &KdlDocument) -> Parsed<Config> {
 	let mut config = Config {
 		new_window: Width::Half,
 		gaps: 10,
@@ -157,8 +156,7 @@ fn read(doc: &KdlDocument, shell: bool) -> Parsed<Config> {
 			folders: Vec::new(),
 		},
 	};
-	let auto = if shell { "Win" } else { "Alt" };
-	let mut mod_key = auto;
+	let mut mod_key = "Alt";
 	let mut binds = None;
 	let mut seen: Vec<&str> = Vec::new();
 	for node in doc.nodes() {
@@ -170,10 +168,8 @@ fn read(doc: &KdlDocument, shell: bool) -> Parsed<Config> {
 		match name {
 			"mod-key" => {
 				mod_key = one_string(node)?;
-				if mod_key == "auto" {
-					mod_key = auto;
-				} else if !["Alt", "Win"].contains(&mod_key) {
-					return mistake(node, "mod-key must be \"auto\", \"Alt\" or \"Win\"");
+				if !["Alt", "Win"].contains(&mod_key) {
+					return mistake(node, "mod-key must be \"Alt\" or \"Win\"");
 				}
 			}
 			"layout" => read_layout(node, &mut config)?,
@@ -482,7 +478,7 @@ mod tests {
 	use super::*;
 
 	fn parse(text: &str) -> Config {
-		Config::parse(text, false).unwrap_or_else(|e| panic!("line {}: {}", e.line, e.message))
+		Config::parse(text).unwrap_or_else(|e| panic!("line {}: {}", e.line, e.message))
 	}
 
 	fn bind(text: &str) -> Bind {
@@ -536,7 +532,7 @@ mod tests {
 			("launcher {\n\n sound on\n}", 3),
 			("binds {\n Mod+D { open-launcher 1; }\n}", 2),
 		] {
-			assert_eq!(Config::parse(text, false).unwrap_err().line, line, "{text}");
+			assert_eq!(Config::parse(text).unwrap_err().line, line, "{text}");
 		}
 	}
 
@@ -603,19 +599,6 @@ mod tests {
 	}
 
 	#[test]
-	fn auto_mod_key_depends_on_the_shell() {
-		for text in ["", "mod-key \"auto\"", DEFAULT] {
-			let win = |shell| {
-				let config = Config::parse(text, shell).ok().unwrap();
-				config.binds.iter().all(|b| b.keys.win && !b.keys.alt)
-			};
-			assert!(win(true) && !win(false), "{text}");
-		}
-		let alt = Config::parse("mod-key \"Alt\"", true).ok().unwrap();
-		assert!(alt.binds.iter().all(|b| b.keys.alt && !b.keys.win));
-	}
-
-	#[test]
 	fn actions_with_arguments() {
 		assert_eq!(
 			bind("Mod+T { spawn \"cmd.exe\" \"/k\" \"dir\"; }").action,
@@ -656,7 +639,7 @@ mod tests {
 			(3, "layout {\n}\nlayout {\n}"),
 			(2, "layout {\n gaps 5 \"\n}\n"),
 		] {
-			match Config::parse(text, false) {
+			match Config::parse(text) {
 				Ok(_) => panic!("accepted:\n{text}"),
 				Err(e) => {
 					assert_eq!(e.line, line, "{}:\n{text}", e.message);
@@ -671,7 +654,7 @@ mod tests {
 		let config = parse("\u{feff}layout {\r\n gaps 7\r\n}\r\n");
 		assert_eq!(config.gaps, 7);
 		assert_eq!(
-			Config::parse("\u{feff}\r\n\r\nnope\r\n", false)
+			Config::parse("\u{feff}\r\n\r\nnope\r\n")
 				.err()
 				.unwrap()
 				.line,

@@ -122,7 +122,7 @@ impl Source for Power {
 	}
 }
 
-const STARTS: &str = "memphis is your shell from the next sign-in on. Shortcuts use the Win key then, unless you picked another one in config.kdl.
+const STARTS: &str = "memphis is your shell from the next sign-in on.
 
 There is no clock, volume or tray yet. To go back, open the launcher and type :stop";
 
