@@ -4,7 +4,7 @@ a tiny shell for windows, made for the pc that only exists to play that one game
 
 the plan: tiling windows, workspaces, a launcher and a little bar, all from the keyboard and with barely any memory. no desktop icons, no widgets, no news you didn't ask for.
 
-**it's early!** right now memphis tiles your windows next to the normal windows desktop and keeps itself up to date. the launcher and the bar come later, and it doesn't replace your shell yet.
+**it's early!** right now memphis tiles your windows next to the normal windows desktop, finds and opens your stuff, and keeps itself up to date. the bar comes later, and it doesn't replace your shell yet.
 
 it's been tested in a virtual machine so far, so real games and a second monitor are still uncharted. if something acts up there, [tell us](https://github.com/getmemphis/memphis/issues)!
 
@@ -26,9 +26,37 @@ dialogs and tiny windows float on top. fullscreen games are left alone, and so a
 | `alt` + `w` | as wide as the screen, and back |
 | `alt` + `f` | fullscreen, and back |
 | `alt` + `v` | float, and back |
+| `alt` + `d` | open the launcher |
 | `alt` + `t` | open a terminal |
 | `alt` + `q` | close the window |
 | `alt` + `shift` + `e` | quit memphis and get all your windows back |
+
+## the launcher
+
+press `alt` + `d`, type a few letters, hit `enter`. it knows your apps, your steam games, and the files in your own folders. what you open a lot moves up, and with nothing typed the last thing you opened is on top.
+
+| start with | and you get |
+| --- | --- |
+| `>` | commands, like `>ping 1.1.1.1` |
+| `=` | a calculator, like `=200*15%`. `enter` copies the result |
+| `:` | lock, sleep, sign out, restart, shut down, or back to plain windows |
+
+`ctrl` + `enter` shows something in its folder, `ctrl` + `shift` + `enter` runs it as admin. `esc` clears what you typed, then closes.
+
+it remembers what you opened in `%APPDATA%\memphis\history`. that file never leaves your pc, and you can turn it off:
+
+```kdl
+launcher {
+	history off
+	folder "D:\\stuff" // search here too
+}
+```
+
+did you already change your config before 0.3.0? then memphis won't touch it, so add this line to `binds` yourself:
+
+```kdl
+Mod+D { open-launcher; }
+```
 
 ## making it yours
 
@@ -60,7 +88,7 @@ tools/e2e.sh            # real updates, under wine
 tools/package.sh dist/x # the exes and the zip
 ```
 
-`tools/vm` has checks for tiling and shortcuts that need a real windows.
+`tools/vm` has checks for tiling, shortcuts and the launcher that need a real windows.
 
 ## say hi
 
@@ -68,4 +96,4 @@ chloë & contributors, <memphis@kkaii.xyz>
 
 ## license
 
-the code is [AGPL-3.0](LICENSE), the icons and logo are [CC BY-SA 4.0](assets/LICENSE).
+the code is [AGPL-3.0](LICENSE), the icons and logo are [CC BY-SA 4.0](assets/LICENSE), and the font in the launcher is outfit, under the [OFL](assets/fonts/OFL.txt).
