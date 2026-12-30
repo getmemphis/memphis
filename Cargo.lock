@@ -222,6 +222,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "memphis-setup"
+version = "0.4.0"
+dependencies = [
+ "memphis-core",
+ "memphis-ui",
+ "memphis-win",
+ "windows",
+ "windows-core",
+]
+
+[[package]]
 name = "memphis-ui"
 version = "0.4.0"
 dependencies = [

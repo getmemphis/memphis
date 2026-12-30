@@ -13,6 +13,7 @@ pub mod parking;
 pub mod quick;
 pub mod rainbow;
 mod retry;
+pub mod setup;
 pub mod shell;
 pub mod state;
 pub mod strip;

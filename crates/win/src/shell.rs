@@ -9,12 +9,8 @@ use std::{
 };
 
 use windows_sys::Win32::{
-	Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WAIT_OBJECT_0, WIN32_ERROR},
+	Foundation::{CloseHandle, WAIT_OBJECT_0},
 	System::{
-		Registry::{
-			HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
-			RegSetKeyValueW,
-		},
 		Shutdown::{
 			EWX_LOGOFF, ExitWindowsEx, SHTDN_REASON_FLAG_PLANNED, SHTDN_REASON_MAJOR_OTHER,
 		},
@@ -26,7 +22,10 @@ use windows_sys::Win32::{
 	UI::WindowsAndMessaging::{FindWindowW, GetSystemMetrics, SM_SHUTTINGDOWN},
 };
 
-use crate::wide;
+use crate::{
+	registry::{self, Root, Value},
+	wide,
+};
 
 const KEY: &str = r"Software\Microsoft\Windows NT\CurrentVersion\Winlogon";
 const VALUE: &str = "Shell";
@@ -39,56 +38,17 @@ const EXPLORER_TIME: Duration = Duration::from_secs(15);
 
 /// None if this account uses the shell of the computer, which is explorer.
 pub fn read() -> Option<String> {
-	let (key, value) = (wide(KEY), wide(VALUE));
-	let mut text = vec![0u16; 2048];
-	let mut size = size_of_val(&text[..]) as u32;
-	// SAFETY: both names are NUL-terminated and `size` is that of `text`.
-	let result = unsafe {
-		RegGetValueW(
-			HKEY_CURRENT_USER,
-			key.as_ptr(),
-			value.as_ptr(),
-			RRF_RT_REG_SZ,
-			ptr::null_mut(),
-			text.as_mut_ptr().cast(),
-			&mut size,
-		)
-	};
-	let end = text.iter().position(|c| *c == 0)?;
-	(result == ERROR_SUCCESS).then(|| String::from_utf16_lossy(&text[..end]))
+	registry::read_text(Root::User, KEY, VALUE)
 }
 
 /// Used from the next sign-in on.
 pub fn write(command_line: &str) -> io::Result<()> {
-	let (key, value, data) = (wide(KEY), wide(VALUE), wide(command_line));
-	// SAFETY: every string is NUL-terminated, and the size is that of `data`.
-	check(unsafe {
-		RegSetKeyValueW(
-			HKEY_CURRENT_USER,
-			key.as_ptr(),
-			value.as_ptr(),
-			REG_SZ,
-			data.as_ptr().cast(),
-			size_of_val(&data[..]) as u32,
-		)
-	})
+	registry::write(Root::User, KEY, VALUE, &Value::Text(command_line.into()))
 }
 
 /// Fine if there is none.
 pub fn remove() -> io::Result<()> {
-	let (key, value) = (wide(KEY), wide(VALUE));
-	// SAFETY: both names are NUL-terminated.
-	match unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), value.as_ptr()) } {
-		ERROR_FILE_NOT_FOUND => Ok(()),
-		result => check(result),
-	}
-}
-
-fn check(result: WIN32_ERROR) -> io::Result<()> {
-	match result {
-		ERROR_SUCCESS => Ok(()),
-		e => Err(io::Error::from_raw_os_error(e as i32)),
-	}
+	registry::remove(Root::User, KEY, VALUE)
 }
 
 /// Lets the window managers of this process agree on who starts the autostart

@@ -41,6 +41,10 @@ pub enum Font {
 	NoteStrong,
 	/// Outfit Bold 36.
 	Large,
+	/// Outfit Bold 28.
+	Heading,
+	/// Consolas 12, which every Windows has.
+	Code,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,7 +73,7 @@ pub(crate) struct Tools {
 	pub d2d: ID2D1Factory,
 	dwrite: IDWriteFactory5,
 	loader: IDWriteInMemoryFontFileLoader,
-	formats: [IDWriteTextFormat; 9],
+	formats: [IDWriteTextFormat; 11],
 	/// Lines with round ends and corners.
 	round: ID2D1StrokeStyle,
 }
@@ -142,6 +146,8 @@ impl Tools {
 				format(Some(&own), &"Outfit".into(), DWRITE_FONT_WEIGHT_BOLD, 16.0)?,
 				format(None, &text, DWRITE_FONT_WEIGHT_SEMI_BOLD, 14.0)?,
 				format(Some(&own), &"Outfit".into(), DWRITE_FONT_WEIGHT_BOLD, 36.0)?,
+				format(Some(&own), &"Outfit".into(), DWRITE_FONT_WEIGHT_BOLD, 28.0)?,
+				format(None, &"Consolas".into(), DWRITE_FONT_WEIGHT_NORMAL, 12.0)?,
 			];
 			Ok(Self {
 				d2d,

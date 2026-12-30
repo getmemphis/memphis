@@ -17,7 +17,7 @@ features=()
 [[ -z ${MEMPHIS_TEST_CRASH:-} ]] || features=(--features memphis-wm/test-crash)
 
 [[ ! -e $out ]] || { echo "$out already exists" >&2; exit 1; }
-cargo build --quiet --locked --release --workspace --target "$target" "${features[@]}"
+cargo build --quiet --locked --release --workspace --exclude memphis-setup --target "$target" "${features[@]}"
 
 app=$out/app
 mkdir -p "$app/versions/$version"
@@ -26,6 +26,13 @@ cp "target/$target/release/"memphis-{wm,launcher,bar,quick,update}.exe "$app/ver
 printf '%s' "$version" >"$app/current"
 
 cp "$app/memphis.exe" "$app/versions/$version/"*.exe "$out/"
+# Setup has all of them inside.
+mkdir "$out/files"
+cp "$out/"*.exe "$out/files/"
+MEMPHIS_FILES=$out/files MEMPHIS_VERSION=$version \
+	cargo build --quiet --locked --release -p memphis-setup --target "$target"
+rm -r "$out/files"
+cp "target/$target/release/memphis-setup.exe" "$out/"
 {
 	echo "memphis-manifest 1"
 	echo "version $version"

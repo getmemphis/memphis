@@ -1,6 +1,7 @@
 //! Small Windows helpers shared by the memphis programs.
 #![cfg(windows)]
 
+pub mod registry;
 pub mod shell;
 
 use std::ptr;

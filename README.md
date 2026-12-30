@@ -6,7 +6,7 @@ the plan: tiling windows, workspaces, a launcher and a little bar, all from the 
 
 **it's early!** right now memphis tiles your windows next to the normal windows desktop, finds and opens your stuff, and keeps itself up to date. if you're brave it can already replace the desktop altogether, with its own little bar at the bottom.
 
-it's been tested in a virtual machine so far, so real games and a second monitor are still uncharted. if something acts up there, [tell us](https://github.com/getmemphis/memphis/issues)!
+it's been tested in a virtual machine so far, so real games and a second monitor are still uncharted ([the whole list](docs/TESTS.md)). if something acts up there, [tell us](https://github.com/getmemphis/memphis/issues)!
 
 ## how it works
 
@@ -98,19 +98,23 @@ everything above lives in `%APPDATA%\memphis\config.kdl`, with a note next to ea
 
 ## installing
 
-1. grab `memphis-x.y.z.zip` from the [latest release](https://github.com/getmemphis/memphis/releases/latest)
-2. extract it into `%LOCALAPPDATA%\memphis`
-3. run `memphis.exe`
+1. grab `memphis-setup.exe` from the [latest release](https://github.com/getmemphis/memphis/releases/latest)
+2. run it and pick whether memphis goes next to windows or replaces the desktop
+3. that's it, it can open memphis for you
 
 windows may warn you that it doesn't know who made this. that's expected, we don't have a certificate from microsoft's list.
 
-to remove it, type `:stop` in the launcher if memphis is your shell. then quit memphis with `alt` + `shift` + `e` and delete that folder and `%APPDATA%\memphis`. that's all of it.
+setup can make a restore point before it touches anything. that's the only part that needs admin permission, and you can switch it off. if restore points are turned off on your pc, it offers to turn them on.
+
+to remove memphis, uninstall it like any other app in windows' settings. it puts the windows desktop back first, and keeps your settings if you want.
+
+rather do it by hand? extract `memphis-x.y.z.zip` into `%LOCALAPPDATA%\memphis` and run `memphis.exe`. to remove that one, type `:stop` in the launcher if memphis is your shell, quit with `alt` + `shift` + `e`, and delete that folder and `%APPDATA%\memphis`.
 
 ## updates
 
 memphis looks for a new release when it starts, and switches to it the next time you start it. it never swaps anything while you're playing.
 
-every update is signed with a key that isn't stored on github, and memphis checks each file against that signature before using it. the zip you download the first time isn't covered by that, so get it from the page linked above. if a new version keeps crashing, memphis goes back to the one before it. you can see how the last check went in `update.log`.
+every update is signed with a key that isn't stored on github, and memphis checks each file against that signature before using it. the setup or zip you download the first time isn't covered by that, so get it from the page linked above. if a new version keeps crashing, memphis goes back to the one before it. you can see how the last check went in `update.log`.
 
 ## building
 
@@ -119,7 +123,7 @@ you need rust with the `x86_64-pc-windows-gnu` target, mingw-w64, and `zip`. win
 ```sh
 cargo test              # the logic, runs on linux
 tools/e2e.sh            # real updates, under wine
-tools/package.sh dist/x # the exes and the zip
+tools/package.sh dist/x # the exes, setup and the zip
 ```
 
 `tools/vm` has checks for tiling, shortcuts, the launcher, the bar, quick settings and running as the shell that need a real windows.
