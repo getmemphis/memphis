@@ -135,7 +135,7 @@ fn description(path: &Path) -> String {
 			let (mut start, mut length) = (std::ptr::null_mut(), 0);
 			let query = w!(r"\VarFileInfo\Translation");
 			let found = VerQueryValueW(info.as_ptr().cast(), query, &mut start, &mut length);
-			if !found.as_bool() || length < 4 {
+			if !found.as_bool() || start.is_null() || length < 4 {
 				return None;
 			}
 			let [language, page] = start.cast::<[u16; 2]>().read_unaligned();
