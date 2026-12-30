@@ -4,7 +4,33 @@ a tiny shell for windows, made for the pc that only exists to play that one game
 
 the plan: tiling windows, workspaces, a launcher and a little bar, all from the keyboard and with barely any memory. no desktop icons, no widgets, no news you didn't ask for.
 
-**it's very early!** right now memphis opens a small window and keeps itself up to date. it doesn't replace your shell yet.
+**it's early!** right now memphis tiles your windows next to the normal windows desktop and keeps itself up to date. the launcher and the bar come later, and it doesn't replace your shell yet.
+
+## how it works
+
+your windows sit side by side in one long strip that scrolls. new ones open to the right of the one you're using, and nothing gets squished to make room. every monitor has nine workspaces, each with its own strip.
+
+dialogs and tiny windows float on top. fullscreen games are left alone, and so are programs that run as admin.
+
+| keys | what happens |
+| --- | --- |
+| `alt` + `←` `→` | go to the window next door |
+| `alt` + `ctrl` + `←` `→` | move the window |
+| `alt` + `↑` `↓`, or `1` to `9` | switch workspace |
+| `alt` + `ctrl` + `1` to `9` | take the window to a workspace |
+| `alt` + `shift` + `←` `→` | go to the other monitor |
+| `alt` + `ctrl` + `shift` + `←` `→` | take the window to the other monitor |
+| `alt` + `e` | next width: half, two thirds, a third |
+| `alt` + `w` | as wide as the screen, and back |
+| `alt` + `f` | fullscreen, and back |
+| `alt` + `v` | float, and back |
+| `alt` + `t` | open a terminal |
+| `alt` + `q` | close the window |
+| `alt` + `shift` + `e` | quit memphis and get all your windows back |
+
+## making it yours
+
+everything above lives in `%APPDATA%\memphis\config.kdl`, with a note next to each setting. shortcuts, gaps, how wide new windows are, and what should float. save the file and it applies right away. if there's a typo, memphis tells you the line and keeps going with what it had.
 
 ## installing
 
@@ -14,7 +40,7 @@ the plan: tiling windows, workspaces, a launcher and a little bar, all from the 
 
 windows may warn you that it doesn't know who made this. that's expected, we don't have a certificate from microsoft's list.
 
-to remove it, close memphis and delete the folder. that's all of it.
+to remove it, quit memphis with `alt` + `shift` + `e` and delete that folder and `%APPDATA%\memphis`. that's all of it.
 
 ## updates
 
@@ -31,6 +57,8 @@ cargo test              # the logic, runs on linux
 tools/e2e.sh            # real updates, under wine
 tools/package.sh dist/x # the exes and the zip
 ```
+
+`tools/vm` has checks for tiling and shortcuts that need a real windows.
 
 ## say hi
 
