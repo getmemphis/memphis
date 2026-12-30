@@ -1,5 +1,6 @@
 //! Everything memphis decides without talking to Windows.
 
+pub mod config;
 pub mod crash;
 pub mod desktop;
 pub mod geometry;

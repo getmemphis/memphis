@@ -11,7 +11,7 @@ pub const WORKSPACES: u8 = 9;
 /// Something a shortcut can do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-	Spawn(String),
+	Spawn(Vec<String>),
 	CloseWindow,
 	FullscreenWindow,
 	MaximizeColumn,
@@ -34,7 +34,7 @@ pub enum Action {
 pub enum Request {
 	Focus(WindowId),
 	Close(WindowId),
-	Spawn(String),
+	Spawn(Vec<String>),
 	Quit,
 }
 
@@ -802,7 +802,7 @@ mod tests {
 			Some(Request::Close(1))
 		));
 		assert!(matches!(d.apply(&Action::Quit), Some(Request::Quit)));
-		let spawn = d.apply(&Action::Spawn("cmd.exe".into()));
-		assert!(matches!(spawn, Some(Request::Spawn(s)) if s == "cmd.exe"));
+		let spawn = d.apply(&Action::Spawn(vec!["cmd.exe".into()]));
+		assert!(matches!(spawn, Some(Request::Spawn(s)) if s == ["cmd.exe"]));
 	}
 }
