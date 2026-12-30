@@ -8,7 +8,22 @@ pub enum Sum {
 	Problem(&'static str),
 }
 
-const ZERO: Sum = Sum::Problem("Can't divide by zero");
+/// A result with a space between thousands, for reading.
+pub fn grouped(number: &str) -> String {
+	let digits = number.trim_start_matches('-');
+	let whole = digits.find(['.', 'e']).unwrap_or(digits.len());
+	let start = number.len() - digits.len();
+	let mut text = number[..start].to_string();
+	for (at, c) in digits.char_indices() {
+		if at > 0 && at < whole && (whole - at).is_multiple_of(3) {
+			text.push(' ');
+		}
+		text.push(c);
+	}
+	text
+}
+
+const ZERO: Sum = Sum::Problem("Can’t divide by zero");
 const UNREAL: Sum = Sum::Problem("No real result");
 const MAX_DEPTH: u32 = 100;
 
@@ -97,13 +112,21 @@ impl Parser<'_> {
 	fn sum(&mut self) -> Value {
 		let mut value = self.product()?;
 		loop {
-			let other = if self.take('+') {
-				self.product()?
-			} else if self.take('-') {
-				-self.product()?
-			} else {
-				return Ok(value);
+			let minus = match self.tokens.first() {
+				Some(Token::Sign('+')) => false,
+				Some(Token::Sign('-')) => true,
+				_ => return Ok(value),
 			};
+			self.tokens = &self.tokens[1..];
+			let start = self.tokens;
+			let mut other = self.product()?;
+			// 50+10% is 10% more than 50.
+			if let [Token::Number(_), Token::Sign('%')] = start[..start.len() - self.tokens.len()] {
+				other *= value;
+			}
+			if minus {
+				other = -other;
+			}
 			let result = value + other;
 			// 0.3-0.1-0.2 leaves a tiny rest otherwise.
 			let noise = value.abs().max(other.abs()) * 1e-15;
@@ -243,6 +266,12 @@ mod tests {
 			("--2", "2"),
 			("200*15%", "30"),
 			("50%", "0.5"),
+			("50+10%", "55"),
+			("200-25%", "150"),
+			("100+10%+10%", "121"),
+			("(50+50)-10%", "90"),
+			("50+2*10%", "50.2"),
+			("50+10%*2", "50.2"),
 			("2(3+4)", "14"),
 			("2pi", "6.28318530718"),
 			("(1+1)(2+2)", "8"),
@@ -267,6 +296,18 @@ mod tests {
 	}
 
 	#[test]
+	fn long_numbers_get_spaces() {
+		for (number, want) in [
+			("660", "660"),
+			("15588", "15 588"),
+			("-1234567.12345", "-1 234 567.12345"),
+			("1.18059162072e21", "1.18059162072e21"),
+		] {
+			assert_eq!(grouped(number), want);
+		}
+	}
+
+	#[test]
 	fn unfinished() {
 		for sum in [
 			"", " ", "2+", "(2", "sq", "sqrt", "2..3", "1,2,3", ")", "2)", "abc", "2 3", "*", "()",
@@ -279,14 +320,14 @@ mod tests {
 	#[test]
 	fn problems() {
 		for (sum, want) in [
-			("1/0", "Can't divide by zero"),
-			("0/0", "Can't divide by zero"),
-			("1/(2-2)", "Can't divide by zero"),
+			("1/0", "Can’t divide by zero"),
+			("0/0", "Can’t divide by zero"),
+			("1/(2-2)", "Can’t divide by zero"),
 			("sqrt(-1)", "No real result"),
 			("ln(0)", "No real result"),
 			("log(-5)", "No real result"),
 			("(-8)^0.5", "No real result"),
-			("0^-1", "Can't divide by zero"),
+			("0^-1", "Can’t divide by zero"),
 			("9^9^9", "Too big"),
 		] {
 			assert_eq!(solve(sum), Sum::Problem(want), "{sum}");

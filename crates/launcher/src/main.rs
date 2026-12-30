@@ -3,11 +3,19 @@
 #![cfg(windows)]
 #![windows_subsystem = "windows"]
 
+#[cfg(debug_assertions)]
+mod demo;
 mod panel;
 
 use std::{cell::RefCell, env, process::ExitCode};
 
-use memphis_ui::Panel;
+use memphis_core::launcher::{
+	Mode,
+	field::Field,
+	list::List,
+	sum::{self, Sum},
+};
+use memphis_ui::{Panel, Screen, theme};
 use windows::{
 	Win32::{
 		Foundation::*,
@@ -73,11 +81,42 @@ unsafe extern "system" fn on_message(
 			if panel.is_shown() {
 				panel.hide();
 			} else {
-				let _ = panel::show(panel, HMONITOR(wparam.0 as *mut _));
+				let _ = show(panel, HMONITOR(wparam.0 as *mut _));
 			}
 		}),
 		// SAFETY: passes on what Windows gave us.
 		_ => return unsafe { DefWindowProcW(window, message, wparam, lparam) },
 	}
 	LRESULT(0)
+}
+
+fn show(panel: &mut Panel, monitor: HMONITOR) -> Result<()> {
+	let text = env::args().nth(2).unwrap_or_default();
+	let screen = Screen::of(monitor)?;
+	let layout = panel::Layout::on(&screen);
+	let mut field = Field::default();
+	field.insert(&text);
+	let (mode, rest) = Mode::of(&text);
+	let mut list = List::new(layout.rows);
+	list.start(1);
+	#[cfg(debug_assertions)]
+	list.add(1, demo::entries(&text));
+	let sum = if mode == Mode::Sum {
+		sum::solve(rest)
+	} else {
+		Sum::Unfinished
+	};
+	let view = panel::View {
+		theme: theme(),
+		field: &field,
+		mode,
+		list: &list,
+		sum: &sum,
+		empty: "Nothing found",
+		hint: None,
+		icons: &Default::default(),
+	};
+	panel.show(&screen, layout.size(&view), |canvas| {
+		layout.draw(canvas, &view)
+	})
 }

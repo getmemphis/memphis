@@ -11,6 +11,8 @@ pub mod parking;
 mod retry;
 pub mod state;
 pub mod strip;
+pub mod svg;
+pub mod theme;
 pub mod update;
 pub mod version;
 

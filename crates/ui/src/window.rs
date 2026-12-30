@@ -10,13 +10,54 @@ use windows::{
 	core::{HSTRING, Interface, Result},
 };
 
-use crate::canvas::{Canvas, Tools};
+use crate::{
+	canvas::{Canvas, Tools},
+	settings::text_scale,
+};
 
 /// In pixels at 100% scaling.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Size {
 	pub w: f32,
 	pub h: f32,
+}
+
+/// A monitor to show something on.
+#[derive(Clone, Copy, Debug)]
+pub struct Screen {
+	area: RECT,
+	/// From the monitor and the user's text size.
+	scale: f32,
+}
+
+impl Screen {
+	pub fn of(monitor: HMONITOR) -> Result<Self> {
+		let mut info = MONITORINFO {
+			cbSize: size_of::<MONITORINFO>() as u32,
+			..Default::default()
+		};
+		let (mut dpi, mut same) = (96, 96);
+		// SAFETY: plain Win32 calls with pointers to locals.
+		unsafe {
+			GetMonitorInfoW(monitor, &mut info).ok()?;
+			GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut same)?;
+		}
+		Ok(Self {
+			area: info.rcMonitor,
+			scale: dpi as f32 / 96.0 * text_scale(),
+		})
+	}
+
+	pub fn scale(&self) -> f32 {
+		self.scale
+	}
+
+	pub fn size(&self) -> Size {
+		Size {
+			w: (self.area.right - self.area.left) as f32 / self.scale,
+			h: (self.area.bottom - self.area.top) as f32 / self.scale,
+		}
+	}
 }
 
 /// A window without a frame that floats above everything. It has any shape,
@@ -77,37 +118,23 @@ impl Panel {
 	}
 
 	/// Draws the window and shows it, centred with its top 12% down.
-	pub fn show(
-		&mut self,
-		monitor: HMONITOR,
-		size: Size,
-		draw: impl FnOnce(&Canvas),
-	) -> Result<()> {
+	pub fn show(&mut self, screen: &Screen, size: Size, draw: impl FnOnce(&Canvas)) -> Result<()> {
 		if self.drawing.is_none() {
 			self.drawing = Some(Drawing::new()?);
 		}
 		let drawing = self.drawing.as_mut().expect("made above");
+		let area = screen.area;
+		let pixels = SIZE {
+			cx: (size.w * screen.scale).ceil() as i32,
+			cy: (size.h * screen.scale).ceil() as i32,
+		};
+		let position = POINT {
+			x: area.left + (area.right - area.left - pixels.cx) / 2,
+			y: area.top + (area.bottom - area.top) * 12 / 100,
+		};
 		// SAFETY: plain Win32 calls with pointers to locals.
 		unsafe {
-			let mut info = MONITORINFO {
-				cbSize: size_of::<MONITORINFO>() as u32,
-				..Default::default()
-			};
-			GetMonitorInfoW(monitor, &mut info).ok()?;
-			let (mut dpi, mut same) = (96, 96);
-			GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut same)?;
-			let scale = dpi as f32 / 96.0;
-			let pixels = SIZE {
-				cx: (size.w * scale).ceil() as i32,
-				cy: (size.h * scale).ceil() as i32,
-			};
-			let area = info.rcMonitor;
-			let position = POINT {
-				x: area.left + (area.right - area.left - pixels.cx) / 2,
-				y: area.top + (area.bottom - area.top) * 12 / 100,
-			};
-
-			let dc = drawing.draw(pixels, dpi, draw)?;
+			let dc = drawing.draw(pixels, screen.scale, draw)?;
 			let blend = BLENDFUNCTION {
 				BlendOp: AC_SRC_OVER as u8,
 				SourceConstantAlpha: 255,
@@ -159,7 +186,7 @@ impl Drawing {
 		})
 	}
 
-	fn draw(&mut self, size: SIZE, dpi: u32, draw: impl FnOnce(&Canvas)) -> Result<HDC> {
+	fn draw(&mut self, size: SIZE, scale: f32, draw: impl FnOnce(&Canvas)) -> Result<HDC> {
 		if self.picture.as_ref().is_none_or(|p| p.size != size) {
 			self.picture = None;
 			self.picture = Some(Picture::new(size)?);
@@ -175,7 +202,7 @@ impl Drawing {
 				bottom: size.cy,
 			};
 			self.target.BindDC(dc, &area)?;
-			target.SetDpi(dpi as f32, dpi as f32);
+			target.SetDpi(96.0 * scale, 96.0 * scale);
 			target.BeginDraw();
 			target.Clear(Some(&D2D1_COLOR_F::default()));
 			// ClearType needs to know what is behind the text.

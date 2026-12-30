@@ -2,7 +2,9 @@
 #![cfg(windows)]
 
 mod canvas;
+mod settings;
 mod window;
 
-pub use canvas::{Canvas, Color, Font, Rect};
-pub use window::{Panel, Size};
+pub use canvas::{Align, Canvas, Font, Image, Marks, Rect};
+pub use settings::{text_scale, theme};
+pub use window::{Panel, Screen, Size};
