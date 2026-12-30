@@ -1,0 +1,39 @@
+// memphis reads this file before it runs any code, and shows it to you.
+
+plugin "night-light" {
+	name "Night light"
+	about "Warmer colours in the evening."
+	version "1.0.0"
+	author "chloë & contributors"
+	license "AGPL-3.0-only"
+	icon "night-light.svg"
+	main "main.luau"
+	requires {
+		memphis ">=0.5.0"
+	}
+}
+
+// Anything that isn't in here doesn't exist for the plugin. "why" is shown
+// next to memphis's own explanation, as something the author says.
+permissions {
+	screen-color why="That's the whole point of it."
+	quick-settings why="A tile to turn it on and off."
+	shortcut why="Mod+Shift+N does the same as the tile."
+	// It has to work without the optional ones.
+	sun-times optional=on why="To start at sunset, if you want that."
+}
+
+// memphis draws the settings, checks them and saves them.
+settings {
+	time "starts" label="Starts at" default="21:00"
+	time "ends" label="Ends at" default="07:00"
+	toggle "sun" label="Sunset to sunrise instead" default=off needs="sun-times"
+	number "warmth" label="Warmth" default=3800 min=3400 max=6000 step=100 unit="K"
+	number "fade" label="Fade" default=30 min=0 max=120 step=5 unit="min"
+}
+
+// Only suggestions. Your own config always wins.
+shortcuts {
+	// id becomes 'night-light.toggle'
+	toggle "Mod+Shift+N" label="Night light on or off"
+}
