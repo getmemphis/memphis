@@ -56,8 +56,8 @@ impl Source for Power {
 		// Nothing is forced, so programs can still ask to save.
 		Some(match id {
 			// SAFETY: always works or fails harmlessly.
-			"power:lock" => Action::Call(|| unsafe { LockWorkStation() }),
-			"power:sleep" => Action::Call(|| {
+			"power:lock" => Action::Call("Lock", || unsafe { LockWorkStation() }),
+			"power:sleep" => Action::Call("Sleep", || {
 				may_shut_down()?;
 				// SAFETY: always works or fails harmlessly.
 				match unsafe { SetSuspendState(0, 0, 0) } {
@@ -65,9 +65,9 @@ impl Source for Power {
 					_ => Ok(()),
 				}
 			}),
-			"power:sign-out" => Action::Call(|| end(EWX_LOGOFF)),
-			"power:restart" => Action::Call(|| end(EWX_REBOOT)),
-			"power:shut-down" => Action::Call(|| end(EWX_POWEROFF)),
+			"power:sign-out" => Action::Call("Sign out", || end(EWX_LOGOFF)),
+			"power:restart" => Action::Call("Restart", || end(EWX_REBOOT)),
+			"power:shut-down" => Action::Call("Shut down", || end(EWX_POWEROFF)),
 			"power:desktop" => Action::Close(self.wm?),
 			_ => return None,
 		})

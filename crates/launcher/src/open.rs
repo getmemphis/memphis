@@ -21,7 +21,6 @@ pub enum How {
 }
 
 /// Something that happens after the panel closed.
-#[allow(dead_code)]
 pub enum Action {
 	/// Starts or opens it like a double click would.
 	Start {
@@ -33,7 +32,8 @@ pub enum Action {
 	},
 	/// Shows it in its folder.
 	Show(String),
-	Call(fn() -> Result<()>),
+	/// With what it is called, for messages.
+	Call(&'static str, fn() -> Result<()>),
 	/// Closes the window of memphis-wm.exe.
 	Close(HWND),
 }
@@ -45,7 +45,14 @@ impl Action {
 			Self::Close(window) => unsafe {
 				let _ = PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0));
 			},
-			Self::Call(call) => in_background(move || call().err().map(|e| e.message())),
+			Self::Call(name, call) => in_background(move || {
+				let e = call().err()?;
+				Some(format!(
+					"{name} didn't work.
+{}",
+					e.message()
+				))
+			}),
 			Self::Start {
 				name,
 				file,
