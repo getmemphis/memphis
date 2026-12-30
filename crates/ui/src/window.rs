@@ -1,0 +1,234 @@
+use std::ptr;
+
+use windows::{
+	Win32::{
+		Foundation::*,
+		Graphics::{Direct2D::Common::*, Direct2D::*, Dxgi::Common::*, Gdi::*},
+		System::LibraryLoader::GetModuleHandleW,
+		UI::{HiDpi::*, WindowsAndMessaging::*},
+	},
+	core::{HSTRING, Interface, Result},
+};
+
+use crate::canvas::{Canvas, Tools};
+
+/// In pixels at 100% scaling.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Size {
+	pub w: f32,
+	pub h: f32,
+}
+
+/// A window without a frame that floats above everything. It has any shape,
+/// since whatever isn't drawn stays see-through.
+pub struct Panel {
+	window: HWND,
+	/// Only while it is shown, to use no memory otherwise.
+	drawing: Option<Drawing>,
+}
+
+struct Drawing {
+	target: ID2D1DCRenderTarget,
+	tools: Tools,
+	picture: Option<Picture>,
+}
+
+impl Panel {
+	/// `class` also names the window class, `handler` gets its messages.
+	pub fn new(class: &str, handler: WNDPROC) -> Result<Self> {
+		let class = HSTRING::from(class);
+		// SAFETY: every string outlives its call.
+		unsafe {
+			let instance = GetModuleHandleW(None)?.into();
+			RegisterClassW(&WNDCLASSW {
+				lpfnWndProc: handler,
+				hInstance: instance,
+				hCursor: LoadCursorW(None, IDC_ARROW)?,
+				lpszClassName: windows::core::PCWSTR(class.as_ptr()),
+				..Default::default()
+			});
+			let window = CreateWindowExW(
+				WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+				&class,
+				&class,
+				WS_POPUP,
+				0,
+				0,
+				0,
+				0,
+				None,
+				None,
+				Some(instance),
+				None,
+			)?;
+			Ok(Self {
+				window,
+				drawing: None,
+			})
+		}
+	}
+
+	pub fn window(&self) -> HWND {
+		self.window
+	}
+
+	pub fn is_shown(&self) -> bool {
+		self.drawing.is_some()
+	}
+
+	/// Draws the window and shows it, centred with its top 12% down.
+	pub fn show(
+		&mut self,
+		monitor: HMONITOR,
+		size: Size,
+		draw: impl FnOnce(&Canvas),
+	) -> Result<()> {
+		if self.drawing.is_none() {
+			self.drawing = Some(Drawing::new()?);
+		}
+		let drawing = self.drawing.as_mut().expect("made above");
+		// SAFETY: plain Win32 calls with pointers to locals.
+		unsafe {
+			let mut info = MONITORINFO {
+				cbSize: size_of::<MONITORINFO>() as u32,
+				..Default::default()
+			};
+			GetMonitorInfoW(monitor, &mut info).ok()?;
+			let (mut dpi, mut same) = (96, 96);
+			GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut same)?;
+			let scale = dpi as f32 / 96.0;
+			let pixels = SIZE {
+				cx: (size.w * scale).ceil() as i32,
+				cy: (size.h * scale).ceil() as i32,
+			};
+			let area = info.rcMonitor;
+			let position = POINT {
+				x: area.left + (area.right - area.left - pixels.cx) / 2,
+				y: area.top + (area.bottom - area.top) * 12 / 100,
+			};
+
+			let dc = drawing.draw(pixels, dpi, draw)?;
+			let blend = BLENDFUNCTION {
+				BlendOp: AC_SRC_OVER as u8,
+				SourceConstantAlpha: 255,
+				AlphaFormat: AC_SRC_ALPHA as u8,
+				..Default::default()
+			};
+			UpdateLayeredWindow(
+				self.window,
+				None,
+				Some(&position),
+				Some(&pixels),
+				Some(dc),
+				Some(&POINT::default()),
+				COLORREF(0),
+				Some(&blend),
+				ULW_ALPHA,
+			)?;
+			let _ = ShowWindow(self.window, SW_SHOWNA);
+		}
+		Ok(())
+	}
+
+	/// Also frees everything that was needed for drawing.
+	pub fn hide(&mut self) {
+		// SAFETY: our own window.
+		let _ = unsafe { ShowWindow(self.window, SW_HIDE) };
+		self.drawing = None;
+	}
+}
+
+impl Drawing {
+	fn new() -> Result<Self> {
+		let tools = Tools::new()?;
+		let options = D2D1_RENDER_TARGET_PROPERTIES {
+			// Needs no graphics device, and none of its memory.
+			r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+			pixelFormat: D2D1_PIXEL_FORMAT {
+				format: DXGI_FORMAT_B8G8R8A8_UNORM,
+				alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+			},
+			..Default::default()
+		};
+		// SAFETY: a plain COM call.
+		let target = unsafe { tools.d2d.CreateDCRenderTarget(&options)? };
+		Ok(Self {
+			target,
+			tools,
+			picture: None,
+		})
+	}
+
+	fn draw(&mut self, size: SIZE, dpi: u32, draw: impl FnOnce(&Canvas)) -> Result<HDC> {
+		if self.picture.as_ref().is_none_or(|p| p.size != size) {
+			self.picture = None;
+			self.picture = Some(Picture::new(size)?);
+		}
+		let dc = self.picture.as_ref().expect("made above").dc;
+		let target: ID2D1RenderTarget = self.target.cast()?;
+		// SAFETY: the picture outlives the drawing.
+		unsafe {
+			let area = RECT {
+				left: 0,
+				top: 0,
+				right: size.cx,
+				bottom: size.cy,
+			};
+			self.target.BindDC(dc, &area)?;
+			target.SetDpi(dpi as f32, dpi as f32);
+			target.BeginDraw();
+			target.Clear(Some(&D2D1_COLOR_F::default()));
+			// ClearType needs to know what is behind the text.
+			target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+			draw(&Canvas {
+				target: &target,
+				tools: &self.tools,
+			});
+			target.EndDraw(None, None)?;
+		}
+		Ok(dc)
+	}
+}
+
+/// A bitmap in memory that can be drawn on.
+struct Picture {
+	dc: HDC,
+	bitmap: HBITMAP,
+	size: SIZE,
+}
+
+impl Picture {
+	fn new(size: SIZE) -> Result<Self> {
+		let info = BITMAPINFO {
+			bmiHeader: BITMAPINFOHEADER {
+				biSize: size_of::<BITMAPINFOHEADER>() as u32,
+				biWidth: size.cx,
+				// Negative means the first row is at the top.
+				biHeight: -size.cy,
+				biPlanes: 1,
+				biBitCount: 32,
+				biCompression: BI_RGB.0,
+				..Default::default()
+			},
+			..Default::default()
+		};
+		// SAFETY: both are freed in `drop`.
+		unsafe {
+			let mut bits = ptr::null_mut();
+			let bitmap = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0)?;
+			let dc = CreateCompatibleDC(None);
+			SelectObject(dc, bitmap.into());
+			Ok(Self { dc, bitmap, size })
+		}
+	}
+}
+
+impl Drop for Picture {
+	fn drop(&mut self) {
+		// SAFETY: made in `new`. The DC goes first, it still uses the bitmap.
+		unsafe {
+			let _ = DeleteDC(self.dc);
+			let _ = DeleteObject(self.bitmap.into());
+		}
+	}
+}

@@ -25,15 +25,17 @@ public static class U {
 	public static void Press(params int[] keys) { foreach (var k in keys) Key((byte)k, false); System.Threading.Thread.Sleep(30); for (int i = keys.Length - 1; i >= 0; i--) Key((byte)keys[i], true); System.Threading.Thread.Sleep(120); }
 	[DllImport("user32")] public static extern bool RegisterHotKey(IntPtr w, int id, int m, int k);
 	[DllImport("user32")] public static extern bool UnregisterHotKey(IntPtr w, int id);
-	[DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string c, string t);
+	[DllImport("user32", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+	[DllImport("user32")] public static extern IntPtr MonitorFromWindow(IntPtr w, int f);
 	[DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);
 	[DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr w, int m, IntPtr a, StringBuilder s);
 	public static string Message() { var d = FindWindow("#32770", "memphis"); if (d == IntPtr.Zero) return ""; IntPtr c = IntPtr.Zero; var all = ""; while ((c = FindWindowEx(d, c, "Static", null)) != IntPtr.Zero) { var s = new StringBuilder(2000); SendMessage(c, 13, (IntPtr)2000, s); all += s; } return all; }
 	public static bool Above(string a, string b) { IntPtr wa = Find(a), wb = Find(b); int i = 0, ia = -1, ib = -1; EnumWindows((w, l) => { if (w == wa) ia = i; if (w == wb) ib = i; i++; return true; }, IntPtr.Zero); return ia < ib; }
 	public static string Title() { var s = new StringBuilder(200); GetWindowText(GetForegroundWindow(), s, 200); return s.ToString(); }
 	[DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr LoadKeyboardLayout(string id, int f);
-	[DllImport("user32")] static extern bool PostMessage(IntPtr w, int m, IntPtr a, IntPtr l);
+	[DllImport("user32")] public static extern bool PostMessage(IntPtr w, int m, IntPtr a, IntPtr l);
 	public static void Layout(string id) { PostMessage(GetForegroundWindow(), 0x50, IntPtr.Zero, LoadKeyboardLayout(id, 1)); System.Threading.Thread.Sleep(300); }
+	public static double Wait(IntPtr w, bool shown, int limit) { var t = System.Diagnostics.Stopwatch.StartNew(); while (IsWindowVisible(w) != shown && t.ElapsedMilliseconds < limit) System.Threading.Thread.Sleep(0); return t.Elapsed.TotalMilliseconds; }
 	public static void AutoHide(bool on) { var d = new AB(); d.n = Marshal.SizeOf(d); d.l = (IntPtr)(on ? 1 : 0); SHAppBarMessage(10, ref d); }
 	public static IntPtr Find(string t) { IntPtr f = IntPtr.Zero; EnumWindows((w, l) => { var s = new StringBuilder(200); GetWindowText(w, s, 200); if (s.ToString() == t) { f = w; return false; } return true; }, IntPtr.Zero); return f; }
 	public static string Frame(string t) { R r; var w = Find(t); if (w == IntPtr.Zero || DwmGetWindowAttribute(w, 9, out r, 16) != 0) return "none"; return r.L + "," + r.T + " " + (r.Ri - r.L) + "x" + (r.B - r.T); }

@@ -1,0 +1,83 @@
+//! memphis-launcher.exe: finds and opens things. Waits hidden until
+//! memphis-wm.exe asks for it, and ends together with it.
+#![cfg(windows)]
+#![windows_subsystem = "windows"]
+
+mod panel;
+
+use std::{cell::RefCell, env, process::ExitCode};
+
+use memphis_ui::Panel;
+use windows::{
+	Win32::{
+		Foundation::*,
+		Graphics::Gdi::HMONITOR,
+		System::Threading::*,
+		UI::{HiDpi::*, WindowsAndMessaging::*},
+	},
+	core::Result,
+};
+
+/// Opens the panel on the monitor in `wparam`, or closes it.
+const OPEN: u32 = WM_APP + 1;
+
+thread_local! {
+	static PANEL: RefCell<Option<Panel>> = const { RefCell::new(None) };
+}
+
+fn main() -> ExitCode {
+	// The process it belongs to.
+	let Some(parent) = env::args().nth(1).and_then(|pid| pid.parse().ok()) else {
+		return ExitCode::FAILURE;
+	};
+	match run(parent) {
+		Ok(()) => ExitCode::SUCCESS,
+		Err(_) => ExitCode::FAILURE,
+	}
+}
+
+fn run(parent: u32) -> Result<()> {
+	// SAFETY: plain Win32 calls on one thread.
+	unsafe {
+		SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)?;
+		let parent = OpenProcess(PROCESS_SYNCHRONIZE, false, parent)?;
+		PANEL.set(Some(Panel::new("memphis-launcher", Some(on_message))?));
+		let mut message = MSG::default();
+		loop {
+			while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+				let _ = TranslateMessage(&message);
+				DispatchMessageW(&message);
+			}
+			let result = MsgWaitForMultipleObjectsEx(
+				Some(&[parent]),
+				INFINITE,
+				QS_ALLINPUT,
+				MWMO_INPUTAVAILABLE,
+			);
+			if result == WAIT_OBJECT_0 {
+				return Ok(());
+			}
+		}
+	}
+}
+
+unsafe extern "system" fn on_message(
+	window: HWND,
+	message: u32,
+	wparam: WPARAM,
+	lparam: LPARAM,
+) -> LRESULT {
+	match message {
+		OPEN => PANEL.with_borrow_mut(|panel| {
+			let Some(panel) = panel else { return };
+			if panel.is_shown() {
+				panel.hide();
+			} else {
+				let _ = panel::show(panel, HMONITOR(wparam.0 as *mut _));
+			}
+		}),
+		// SAFETY: passes on what Windows gave us.
+		_ => return unsafe { DefWindowProcW(window, message, wparam, lparam) },
+	}
+	LRESULT(0)
+}
