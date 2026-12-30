@@ -4,7 +4,7 @@ const LIMIT: usize = 3;
 const WINDOW: Duration = Duration::from_secs(60);
 
 /// What Windows reports for programs it ends at logoff (DBG_TERMINATE_PROCESS).
-const ENDED_BY_WINDOWS: i32 = 0x4001_0004;
+pub(crate) const ENDED_BY_WINDOWS: i32 = 0x4001_0004;
 
 /// Whether the window manager failed, given its exit code or `None` if it
 /// didn't start. Nothing counts while Windows is shutting down.

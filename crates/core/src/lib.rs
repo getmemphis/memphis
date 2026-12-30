@@ -9,6 +9,7 @@ pub mod launcher;
 pub mod manifest;
 pub mod parking;
 mod retry;
+pub mod shell;
 pub mod state;
 pub mod strip;
 pub mod svg;
