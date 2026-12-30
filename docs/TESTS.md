@@ -10,6 +10,7 @@ before you start: keep a second way in (another account, or a usb stick with win
 - [ ] the restore point shows up in windows' own list (search for "create a restore point", then system restore)
 - [ ] going back to that restore point works, and memphis is gone or still uninstalls after
 - [ ] uninstalling from windows' settings leaves nothing behind
+- [ ] signing out right after setup, without an error on the way
 
 ## games
 
@@ -36,6 +37,9 @@ before you start: keep a second way in (another account, or a usb stick with win
 
 - [ ] battery in the bar: charging, on battery, nearly empty
 - [ ] brightness in quick settings
+- [ ] brightness keys with memphis as the shell: the popup shows, and quick settings follow while open
+- [ ] the battery in the bar changes by itself, percent by percent, and right after plugging in
+- [ ] plugging in the charger doesn't show the brightness popup
 - [ ] sleep and waking up, also by closing the lid
 
 ## wifi and bluetooth
