@@ -1,13 +1,16 @@
 //! Where results come from. Everything the launcher can find is a source.
 
+mod apps;
 mod power;
 
 use memphis_core::{
 	config::LauncherConfig,
-	launcher::{Entry, Mode, history::History},
+	launcher::{Entry, Mode, finder::Finder},
 };
-use memphis_ui::Image;
-use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::WM_APP};
+use windows::Win32::{
+	Foundation::*,
+	UI::WindowsAndMessaging::{PostMessageW, WM_APP},
+};
 
 use crate::open::{Action, How};
 
@@ -25,7 +28,7 @@ pub trait Source {
 
 	/// What fits, as far as it is known. Has to be quick: whatever takes time
 	/// happens on another thread that posts `CHANGED`, and this is asked again.
-	fn find(&mut self, text: &str, history: &History, now: u64) -> Vec<Entry>;
+	fn find(&mut self, finder: &Finder) -> Vec<Entry>;
 
 	/// None if it isn't an entry of this source.
 	fn open(&self, id: &str, how: How) -> Option<Action>;
@@ -39,15 +42,20 @@ pub trait Source {
 	fn hint(&self) -> Option<String> {
 		None
 	}
-
-	/// The icons of these entries, as far as they are loaded.
-	fn icons(&mut self, _entries: &[Entry]) -> Vec<(String, Image)> {
-		Vec::new()
-	}
 }
 
-pub fn all(_window: HWND, wm: Option<HWND>) -> Vec<Box<dyn Source>> {
-	vec![Box::new(power::Power { wm })]
+pub fn all(window: HWND, wm: Option<HWND>) -> Vec<Box<dyn Source>> {
+	vec![
+		Box::new(apps::Apps::new(window)),
+		Box::new(power::Power { wm }),
+	]
+}
+
+/// Tells the window that there is something new.
+fn changed(window: isize) {
+	let window = HWND(window as *mut _);
+	// SAFETY: accepts any handle.
+	let _ = unsafe { PostMessageW(Some(window), CHANGED, WPARAM(0), LPARAM(0)) };
 }
 
 /// Commands and power entries aren't kept in the history.

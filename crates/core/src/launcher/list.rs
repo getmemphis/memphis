@@ -44,7 +44,7 @@ impl List {
 		entries.sort_by(|a, b| {
 			(a.group.cmp(&b.group))
 				.then(b.score.cmp(&a.score))
-				.then_with(|| a.name.cmp(&b.name))
+				.then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
 		});
 		entries.retain(|e| self.ids.insert(e.id.clone()));
 		self.entries.append(&mut entries);
@@ -131,6 +131,23 @@ mod tests {
 
 	fn chosen(list: &List) -> &str {
 		&list.selected().unwrap().name
+	}
+
+	#[test]
+	fn the_alphabet_ignores_case() {
+		let mut list = List::new(6);
+		let entry = |name: &str| Entry {
+			id: name.into(),
+			name: name.into(),
+			detail: String::new(),
+			icon: super::super::Icon::Tile("folder"),
+			group: super::super::Group::Apps,
+			matched: Vec::new(),
+			score: 0,
+		};
+		list.add(0, ["Zebra", "iSCSI", "Paint"].map(entry).to_vec());
+		let names: Vec<_> = list.visible().iter().map(|e| e.name.as_str()).collect();
+		assert_eq!(names, ["iSCSI", "Paint", "Zebra"]);
 	}
 
 	#[test]

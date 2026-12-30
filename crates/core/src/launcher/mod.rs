@@ -2,7 +2,9 @@
 
 use std::path::PathBuf;
 
+pub mod apps;
 pub mod field;
+pub mod finder;
 pub mod history;
 pub mod list;
 pub mod matching;

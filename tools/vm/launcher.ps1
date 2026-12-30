@@ -1,6 +1,6 @@
 # Checks the launcher. Run like tiling.ps1, with memphis-launcher.exe next to
 # memphis-wm.exe and without touching the keyboard. Replaces the config.
-# "alone *" are the slow ones that need no memphis-wm.exe, "keys *" the others.
+# "alone *" are the slow ones that need no memphis-wm.exe, "keys *" and "apps *" the others.
 param([string]$Wm, [string]$Only = '*')
 . "$PSScriptRoot\common.ps1"
 
@@ -79,10 +79,15 @@ Check 'alone idle' {
 	} finally { Stop-Alone }
 }
 Check 'alone ends with its parent' {
-	try { Start-Alone; $stand.Kill(); Truly 'still running' ($lp.WaitForExit(2000)) } finally { Stop-Alone }
+	foreach ($open in $false, $true) {
+		try {
+			Start-Alone; if ($open) { Toggle $true | Out-Null }
+			$stand.Kill(); Truly 'still running' ($lp.WaitForExit(3000)); Truly "open: $open, exit code $($lp.ExitCode)" ($lp.ExitCode -eq 0)
+		} finally { Stop-Alone }
+	}
 }
 
-if ('keys' -notlike $Only.Split(' ')[0]) { return }
+if ('keys' -notlike $Only.Split(' ')[0] -and 'apps' -notlike $Only.Split(' ')[0]) { return }
 
 # From here on with memphis-wm.exe and real key presses.
 Remove-Item "$env:APPDATA\memphis\*" -EA 0
@@ -140,5 +145,49 @@ Check 'keys no shortcut, no launcher' {
 Check 'keys ends with memphis-wm' {
 	Stop-Process -Name memphis-wm -Force; Until 'still running' { -not (Get-Process memphis-launcher -EA 0) }; Start-Wm; Until 'no window' { (Window) -ne [IntPtr]::Zero }
 }
+$menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
+$history = "$env:APPDATA\memphis\history"
+function Shortcut($name, $target, $arguments = '') {
+	$l = (New-Object -ComObject WScript.Shell).CreateShortcut("$menu\$name.lnk"); $l.TargetPath = $target; $l.Arguments = $arguments; $l.Save()
+}
+function Close-Panel { if ([U]::IsWindowVisible((Window))) { [U]::Press($Alt, (Letter D)); Panel-Is $false } }
+function Finds($text, $name) { Open-Panel; Enter-Text $text; Until "'$text' finds $(Items)" { @(Items)[0] -eq $name } 30 }
+function Has-Window($title) { Until "no window $title" { [U]::Find($title) -ne [IntPtr]::Zero } 80 }
+
+if ('apps' -like $Only.Split(' ')[0]) {
+	Shortcut 'Qwerty One' $win '"qone" normal 600'; Shortcut 'Qwerty Two' $win '"qtwo" normal 600'; Copy-Item $win "$env:TEMP\gone.exe"; Shortcut 'Zxcv' "$env:TEMP\gone.exe" '"gone" normal 600'; Shortcut 'Qwerty manual' 'C:\Windows\System32\license.rtf'
+	Shortcut 'Uninstall Qwerty' 'C:\Windows\System32\msiexec.exe'; "[InternetShortcut]`r`nURL=https://example.com/`r`n" | Set-Content "$menu\Qwerty website.url"
+	# Lists them in the background, for the next time.
+	Open-Panel; Start-Sleep 3; Close-Panel
+}
+Check 'apps finds them' { Finds 'notep' 'Notepad'; Finds 'get star' 'Get Started'; Finds 'psh' 'Windows PowerShell'; Close-Panel }
+Check 'apps leaves out the rest' { Finds 'qwerty' 'Qwerty One'; Truly "finds $(Items)" (((Items) -join ',') -eq 'Qwerty One,Qwerty Two'); Close-Panel }
+Check 'apps enter starts it with the keyboard' {
+	Finds 'qwerty o' 'Qwerty One'; [U]::Press($Enter); Has-Window qone; Focused qone; Panel-Is $false
+	Finds 'qwerty o' 'Qwerty One'; Truly "detail: $(Detail 'Qwerty One')" ((Detail 'Qwerty One') -eq 'Running'); Close-Panel
+}
+Check 'apps last opened comes first' {
+	Finds 'qwerty t' 'Qwerty Two'; [U]::Press($Enter); Has-Window qtwo; Open-Panel; $i = Items
+	Truly "first: $i" ($i[0] -eq 'Qwerty Two' -and $i[1] -eq 'Qwerty One'); Truly 'not marked' ((Detail 'Qwerty Two') -eq 'Last opened')
+	Truly "history: $(Get-Content $history)" (@(Get-Content $history).Count -eq 2); Close-Panel
+}
+Check 'apps ctrl+enter shows the folder' {
+	Finds 'qwerty o' 'Qwerty One'; [U]::Press($Ctrl, $Enter); Until "in front: $([U]::Title())" { [U]::Title() -match '^Temp' } 80; $w = [U]::Find([U]::Title()); [U]::PostMessage($w, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null; Start-Sleep 1
+}
+Check 'apps survive memphis' {
+	Finds 'qwerty o' 'Qwerty One'; [U]::Press($Enter); Has-Window qone; Stop-Process $wmp.Id -Force; Until 'launcher still runs' { -not (Get-Process memphis-launcher -EA 0) }
+	Truly 'gone' ([U]::Find('qone') -ne [IntPtr]::Zero); Start-Wm; Until 'no window' { (Window) -ne [IntPtr]::Zero }
+}
+Check 'apps history off' {
+	$text = Get-Content $config -Raw; $old = Get-Content $history -Raw; [IO.File]::WriteAllText($config, ($text -replace '(?m)^(\s*)history on', '$1history off')); Truly 'not changed' ((Get-Content $config -Raw) -ne $text); Start-Sleep 1
+	Finds 'qwerty t' 'Qwerty Two'; [U]::Press($Enter); Has-Window qtwo; Truly 'written' ((Get-Content $history -Raw) -eq $old); Open-Panel; $i = Items; Close-Panel; [IO.File]::WriteAllText($config, $text); Start-Sleep 1; Truly "still used: $($i[0])" ($i[0] -ne 'Qwerty One')
+}
+# Windows' own message, which offers to delete the shortcut.
+Check 'apps missing program says so once' {
+	Remove-Item "$env:TEMP\gone.exe"; Finds 'zxcv' 'Zxcv'; [U]::Press($Enter); Focused 'Problem with Shortcut'; [U]::Press($Esc); Start-Sleep 1; Truly "then says $([U]::Title()): $([U]::Message())" ([U]::Message() -eq '' -and [U]::Title() -ne 'Problem with Shortcut')
+}
+Check 'apps removed ones are gone' { Remove-Item "$menu\Qwerty Two.lnk"; Start-Sleep 6; Open-Panel; Start-Sleep 1; Enter-Text 'qwerty'; Truly "finds $(Items)" (((Items) -join ',') -eq 'Qwerty One'); Close-Panel }
+if ('apps' -like $Only.Split(' ')[0]) { Get-Process testwin -EA 0 | Stop-Process; Remove-Item "$menu\*Qwerty*", "$menu\Zxcv.lnk" }
+
 Check 'keys back to the desktop' { Open-Panel; Enter-Text ':back'; [U]::Press($Enter); Truly 'memphis still runs' ($wmp.WaitForExit(4000)); Until 'launcher still runs' { -not (Get-Process memphis-launcher -EA 0) }; Start-Wm; Until 'no window' { (Window) -ne [IntPtr]::Zero } }
 End-Checks

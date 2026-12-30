@@ -1,4 +1,4 @@
-use memphis_core::launcher::{Entry, Group, Icon, Mode, history::History, matching};
+use memphis_core::launcher::{Entry, Group, Icon, Mode, finder::Finder};
 use windows::{
 	Win32::{
 		Foundation::*,
@@ -35,23 +35,21 @@ impl Source for Power {
 		Mode::Power
 	}
 
-	fn find(&mut self, text: &str, _: &History, _: u64) -> Vec<Entry> {
-		let found =
-			ALL.iter()
-				.zip((0..).step_by(1))
-				.filter_map(|((id, name, detail, icon), at)| {
-					let found = matching::find(text, name)?;
-					Some(Entry {
-						id: id.to_string(),
-						name: name.to_string(),
-						detail: detail.to_string(),
-						icon: Icon::Tile(icon),
-						group: Group::Apps,
-						score: found.score(ALL.len() as u32 - at),
-						matched: found.matched,
-					})
-				});
-		found.collect()
+	fn find(&mut self, finder: &Finder) -> Vec<Entry> {
+		let entry = |(at, (id, name, detail, icon)): (usize, &(&str, &str, &str, &'static str))| {
+			let found = finder.find(id, name)?;
+			Some(Entry {
+				id: id.to_string(),
+				name: name.to_string(),
+				detail: detail.to_string(),
+				icon: Icon::Tile(icon),
+				group: Group::Apps,
+				matched: found.matched,
+				// In their own order.
+				score: found.score + (ALL.len() - at) as u32,
+			})
+		};
+		ALL.iter().enumerate().filter_map(entry).collect()
 	}
 
 	fn open(&self, id: &str, _: How) -> Option<Action> {

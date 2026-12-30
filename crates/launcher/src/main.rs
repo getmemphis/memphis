@@ -5,6 +5,7 @@
 
 mod access;
 mod app;
+mod icons;
 mod open;
 mod panel;
 mod sources;
@@ -28,6 +29,9 @@ use app::App;
 const OPEN: u32 = WM_APP + 1;
 /// Tells memphis-wm.exe that the window in `wparam` listens for `OPEN`.
 const READY: u32 = WM_APP + 2;
+
+/// Some icons were loaded.
+const ICONS: u32 = WM_APP + 4;
 
 thread_local! {
 	static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -58,11 +62,26 @@ fn run(parent: u32, wm: Option<HWND>) -> Result<()> {
 		if let Some(wm) = wm {
 			PostMessageW(Some(wm), READY, WPARAM(window.0 as usize), LPARAM(0))?;
 		}
+		wait_for(parent);
+		// Before main ends: afterwards Windows takes away the libraries that
+		// are needed for this.
+		with_app(|app| app.close(false));
+		APP.take();
+		let _ = DestroyWindow(window);
+		CoUninitialize();
+		Ok(())
+	}
+}
+
+/// Handles messages until `parent` or our window is gone.
+unsafe fn wait_for(parent: HANDLE) {
+	// SAFETY: plain Win32 calls on one thread.
+	unsafe {
 		let mut message = MSG::default();
 		loop {
 			while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
 				if message.message == WM_QUIT {
-					return Ok(());
+					return;
 				}
 				let _ = TranslateMessage(&message);
 				DispatchMessageW(&message);
@@ -74,7 +93,7 @@ fn run(parent: u32, wm: Option<HWND>) -> Result<()> {
 				MWMO_INPUTAVAILABLE,
 			);
 			if result == WAIT_OBJECT_0 {
-				return Ok(());
+				return;
 			}
 		}
 	}
@@ -102,6 +121,7 @@ unsafe extern "system" fn on_message(
 	match message {
 		OPEN => with_app(|app| app.toggle(HMONITOR(wparam.0 as *mut _))),
 		sources::CHANGED => with_app(|app| app.sources_changed()),
+		ICONS => with_app(|app| app.icons_arrived()),
 		WM_KEYDOWN => with_app(|app| app.key(wparam.0 as u16)),
 		WM_CHAR => with_app(|app| app.char(wparam.0 as u16)),
 		WM_LBUTTONDOWN => with_app(|app| app.click(place())),

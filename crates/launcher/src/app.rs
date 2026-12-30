@@ -1,5 +1,4 @@
 use std::{
-	collections::HashMap,
 	env, fs,
 	path::PathBuf,
 	time::{SystemTime, UNIX_EPOCH},
@@ -10,6 +9,7 @@ use memphis_core::{
 	launcher::{
 		Mode,
 		field::{Field, Jump},
+		finder::Finder,
 		history::History,
 		list::List,
 		sum::{self, Sum},
@@ -29,6 +29,7 @@ use windows::Win32::{
 
 use crate::{
 	access,
+	icons::Icons,
 	open::{self, How},
 	panel::{Layout, MAX_ROWS, Target, View},
 	sources::{self, Source},
@@ -45,6 +46,7 @@ pub struct App {
 	query: u64,
 	sum: Sum,
 	sources: Vec<Box<dyn Source>>,
+	icons: Icons,
 	config: LauncherConfig,
 	history: History,
 	/// The first half of a character that needs two.
@@ -78,6 +80,7 @@ impl App {
 				folders: Vec::new(),
 			},
 			history: History::default(),
+			icons: Icons::default(),
 			half: None,
 			moved: false,
 			turned: 0,
@@ -145,6 +148,7 @@ impl App {
 		for source in &mut self.sources {
 			source.close();
 		}
+		self.icons.close();
 		access::hidden();
 	}
 
@@ -168,20 +172,23 @@ impl App {
 			return;
 		}
 		let (mode, text) = Mode::of(self.field.text());
-		let (text, now) = (text.trim(), now());
+		let finder = Finder::new(text, &self.history, now());
 		let sources = self.sources.iter_mut().filter(|s| s.mode() == mode);
-		let entries = sources.flat_map(|s| s.find(text, &self.history, now));
+		let entries = sources.flat_map(|s| s.find(&finder));
 		self.list.add(self.query, entries.collect());
+		self.draw();
+	}
+
+	pub fn icons_arrived(&mut self) {
+		self.icons.arrived();
 		self.draw();
 	}
 
 	fn draw(&mut self) {
 		let Some(open) = &self.open else { return };
-		let icons = self
-			.sources
-			.iter_mut()
-			.map(|s| s.icons(self.list.visible()));
-		let icons: HashMap<_, _> = icons.flatten().collect();
+		let pixels = (32.0 * open.screen.scale()).round() as i32;
+		let window = self.panel.window();
+		self.icons.want(window, self.list.visible(), pixels);
 		let busy = self
 			.sources
 			.iter()
@@ -195,7 +202,7 @@ impl App {
 			sum: &self.sum,
 			empty: if busy { "Searching" } else { "Nothing found" },
 			hint: hint.as_deref(),
-			icons: &icons,
+			icons: self.icons.loaded(),
 		};
 		let size = open.layout.size(&view);
 		let drawn = self.panel.show(&open.screen, size, |canvas| {
@@ -268,7 +275,7 @@ impl App {
 		};
 		let action = self.sources.iter().find_map(|s| s.open(&id, how));
 		let Some(action) = action else { return };
-		if sources::remembered(&id) && self.config.history {
+		if sources::remembered(&id) && self.config.history && how != How::Folder {
 			self.history.opened(&id, now());
 			save(&self.history);
 		}
@@ -378,7 +385,7 @@ impl App {
 			sum: &self.sum,
 			empty: "",
 			hint: None,
-			icons: &HashMap::new(),
+			icons: self.icons.loaded(),
 		};
 		self.panel.measure(|canvas| {
 			let (x, y) = (x as f32 / scale, y as f32 / scale);
