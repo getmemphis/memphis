@@ -13,6 +13,7 @@ test-crash = []
 [dependencies]
 memphis-core = { path = "../core" }
 memphis-win = { path = "../win" }
+memphis-ui = { path = "../ui" }
 windows-sys = { version = "0.101", features = [
 	"Win32_Foundation",
 	"Win32_Graphics_Dwm",

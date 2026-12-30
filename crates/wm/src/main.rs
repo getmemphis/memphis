@@ -21,6 +21,7 @@ use memphis_core::{
 	desktop::Request,
 	shell::Args,
 };
+use memphis_ui::sound::{Effect, play, play_sync};
 use memphis_win::{claim_single_instance, shell::claim_autostart, wide};
 use windows_sys::Win32::{
 	Foundation::{HWND, LPARAM, LRESULT, WAIT_OBJECT_0, WPARAM},
@@ -143,6 +144,7 @@ unsafe fn run(args: &Args) -> bool {
 		});
 		if args.sign_in && claim_autostart() {
 			autostart::start_all();
+			play(Effect::SignIn);
 		}
 
 		message_loop(window);
@@ -414,6 +416,7 @@ unsafe extern "system" fn on_message(
 		// anything left to bring parked windows back.
 		WM_ENDSESSION if wparam != 0 => {
 			manager::rescue();
+			play_sync(Effect::SignOut);
 			// SAFETY: ends the message loop of this thread.
 			unsafe { PostQuitMessage(0) };
 		}
