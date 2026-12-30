@@ -173,7 +173,7 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "memphis"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "memphis-core",
  "memphis-win",
@@ -182,7 +182,7 @@ dependencies = [
 
 [[package]]
 name = "memphis-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "kdl",
  "minisign",
@@ -192,7 +192,7 @@ dependencies = [
 
 [[package]]
 name = "memphis-launcher"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "memphis-core",
  "memphis-ui",
@@ -202,7 +202,7 @@ dependencies = [
 
 [[package]]
 name = "memphis-ui"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "memphis-core",
  "windows",
@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "memphis-update"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "memphis-core",
  "memphis-win",
@@ -220,14 +220,14 @@ dependencies = [
 
 [[package]]
 name = "memphis-win"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "windows-sys 0.101.0",
 ]
 
 [[package]]
 name = "memphis-wm"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "memphis-core",
  "memphis-win",
