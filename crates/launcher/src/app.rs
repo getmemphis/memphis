@@ -15,7 +15,11 @@ use memphis_core::{
 		sum::{self, Sum},
 	},
 };
-use memphis_ui::{Panel, Rect, Screen, clipboard, theme};
+use memphis_ui::{
+	Panel, Rect, Screen, clipboard,
+	sound::{Effect, play},
+	theme,
+};
 use windows::Win32::{
 	Foundation::{HWND, RECT},
 	Graphics::Gdi::HMONITOR,
@@ -126,6 +130,7 @@ impl App {
 			before: unsafe { GetForegroundWindow() },
 		});
 		self.search();
+		play(Effect::Open);
 		// SAFETY: our own window.
 		let _ = unsafe { SetForegroundWindow(self.panel.window()) };
 	}
@@ -135,6 +140,7 @@ impl App {
 		let Some(open) = self.open.take() else {
 			return;
 		};
+		play(Effect::Close);
 		if back {
 			// Only works as long as we have the keyboard ourselves.
 			// SAFETY: fails harmlessly if the window is gone.

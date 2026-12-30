@@ -16,6 +16,122 @@ use windows::{
 	core::{GUID, HRESULT, HSTRING, IUnknown, PCWSTR, Result, implement, interface},
 };
 
+/// A built-in memphis sound effect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Effect {
+	SignIn,
+	SignOut,
+	Notification,
+	Message,
+	Call,
+	Timer,
+	Done,
+	Question,
+	Warning,
+	Error,
+	BatteryLow,
+	Connect,
+	Disconnect,
+	Lock,
+	Unlock,
+	Screenshot,
+	Trash,
+	Open,
+	Close,
+	ToggleOn,
+	ToggleOff,
+	Volume,
+	Workspace,
+}
+
+impl Effect {
+	pub const fn file_name(self) -> &'static str {
+		match self {
+			Self::SignIn => "sign-in.wav",
+			Self::SignOut => "sign-out.wav",
+			Self::Notification => "notification.wav",
+			Self::Message => "message.wav",
+			Self::Call => "call.wav",
+			Self::Timer => "timer.wav",
+			Self::Done => "done.wav",
+			Self::Question => "question.wav",
+			Self::Warning => "warning.wav",
+			Self::Error => "error.wav",
+			Self::BatteryLow => "battery-low.wav",
+			Self::Connect => "connect.wav",
+			Self::Disconnect => "disconnect.wav",
+			Self::Lock => "lock.wav",
+			Self::Unlock => "unlock.wav",
+			Self::Screenshot => "screenshot.wav",
+			Self::Trash => "trash.wav",
+			Self::Open => "open.wav",
+			Self::Close => "close.wav",
+			Self::ToggleOn => "toggle-on.wav",
+			Self::ToggleOff => "toggle-off.wav",
+			Self::Volume => "volume.wav",
+			Self::Workspace => "workspace.wav",
+		}
+	}
+
+	pub const fn data(self) -> &'static [u8] {
+		match self {
+			Self::SignIn => include_bytes!("../../../assets/sounds/sign-in.wav"),
+			Self::SignOut => include_bytes!("../../../assets/sounds/sign-out.wav"),
+			Self::Notification => include_bytes!("../../../assets/sounds/notification.wav"),
+			Self::Message => include_bytes!("../../../assets/sounds/message.wav"),
+			Self::Call => include_bytes!("../../../assets/sounds/call.wav"),
+			Self::Timer => include_bytes!("../../../assets/sounds/timer.wav"),
+			Self::Done => include_bytes!("../../../assets/sounds/done.wav"),
+			Self::Question => include_bytes!("../../../assets/sounds/question.wav"),
+			Self::Warning => include_bytes!("../../../assets/sounds/warning.wav"),
+			Self::Error => include_bytes!("../../../assets/sounds/error.wav"),
+			Self::BatteryLow => include_bytes!("../../../assets/sounds/battery-low.wav"),
+			Self::Connect => include_bytes!("../../../assets/sounds/connect.wav"),
+			Self::Disconnect => include_bytes!("../../../assets/sounds/disconnect.wav"),
+			Self::Lock => include_bytes!("../../../assets/sounds/lock.wav"),
+			Self::Unlock => include_bytes!("../../../assets/sounds/unlock.wav"),
+			Self::Screenshot => include_bytes!("../../../assets/sounds/screenshot.wav"),
+			Self::Trash => include_bytes!("../../../assets/sounds/trash.wav"),
+			Self::Open => include_bytes!("../../../assets/sounds/open.wav"),
+			Self::Close => include_bytes!("../../../assets/sounds/close.wav"),
+			Self::ToggleOn => include_bytes!("../../../assets/sounds/toggle-on.wav"),
+			Self::ToggleOff => include_bytes!("../../../assets/sounds/toggle-off.wav"),
+			Self::Volume => include_bytes!("../../../assets/sounds/volume.wav"),
+			Self::Workspace => include_bytes!("../../../assets/sounds/workspace.wav"),
+		}
+	}
+}
+
+#[link(name = "winmm")]
+unsafe extern "system" {
+	fn PlaySoundW(sound: *const c_void, module: *mut c_void, flags: u32) -> i32;
+}
+
+const SND_MEMORY: u32 = 0x0004;
+const SND_ASYNC: u32 = 0x0001;
+/// Plays a built-in effect without blocking the shell.
+pub fn play(effect: Effect) {
+	let data = effect.data();
+	// SAFETY: the include_bytes data remains alive for the process lifetime,
+	// and the memory flag keeps PlaySound from freeing or copying it lazily.
+	unsafe {
+		let _ = PlaySoundW(
+			data.as_ptr().cast(),
+			std::ptr::null_mut(),
+			SND_MEMORY | SND_ASYNC,
+		);
+	}
+}
+
+/// Plays a built-in effect and waits for it to finish.
+pub fn play_sync(effect: Effect) {
+	let data = effect.data();
+	// SAFETY: the static WAV data remains valid for the duration of the call.
+	unsafe {
+		let _ = PlaySoundW(data.as_ptr().cast(), std::ptr::null_mut(), SND_MEMORY);
+	}
+}
+
 pub struct Sound {
 	window: HWND,
 	message: u32,

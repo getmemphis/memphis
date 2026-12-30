@@ -11,7 +11,7 @@ use memphis_core::{
 use memphis_ui::{
 	Panel, access,
 	power_events::{BATTERY, BRIGHTNESS, PowerEvents},
-	sound::{Choice, Sound},
+	sound::{Choice, Effect, Sound, play},
 	theme,
 };
 use windows::Win32::{
@@ -132,6 +132,7 @@ impl App {
 	pub fn open(&mut self) {
 		self.draw();
 		self.tell_bar(OPENED, self.panel.window().0 as usize);
+		play(Effect::Open);
 	}
 
 	fn tell_bar(&self, message: u32, value: usize) {
@@ -141,6 +142,7 @@ impl App {
 
 	/// `back` gives the keyboard to the window that had it.
 	pub fn close(mut self, back: bool) {
+		play(Effect::Close);
 		if back {
 			// SAFETY: fails harmlessly if the window is gone.
 			let _ = unsafe { SetForegroundWindow(self.before) };
@@ -346,6 +348,7 @@ impl App {
 		if slider == Target::Volume && x < left + ICON {
 			self.sound.toggle_mute();
 			self.sound_changed();
+			play(Effect::Volume);
 			return false;
 		}
 		self.dragged = Some(slider);
@@ -373,8 +376,15 @@ impl App {
 	fn set(&mut self, slider: Target, percent: u8) {
 		match slider {
 			Target::Volume => {
-				self.sound.set_volume(percent);
-				self.volume = self.sound.volume();
+				let changed = self
+					.volume
+					.as_ref()
+					.is_none_or(|volume| volume.percent != percent || volume.muted);
+				if changed {
+					self.sound.set_volume(percent);
+					self.volume = self.sound.volume();
+					play(Effect::Volume);
+				}
 			}
 			Target::Brightness => {
 				if let Some(brightness) = &self.brightness {
@@ -473,20 +483,37 @@ impl App {
 			Target::Tile(tile @ (Tile::Wifi | Tile::Bluetooth)) => {
 				let radio = self.radios.iter_mut().find(|r| r.tile == tile)?;
 				let on = !radio.on;
+				play(if on {
+					Effect::ToggleOn
+				} else {
+					Effect::ToggleOff
+				});
 				// The answer comes later as `RADIOS`.
 				radio.detail = if on { "Turning on" } else { "Turning off" }.into();
 				let _ = self.switch.send((tile, on));
 			}
 			Target::Tile(Tile::DarkMode) => {
-				self.telling = Some(system::set_dark(!system::is_dark()));
+				let on = !system::is_dark();
+				play(if on {
+					Effect::ToggleOn
+				} else {
+					Effect::ToggleOff
+				});
+				self.telling = Some(system::set_dark(on));
 			}
 			Target::Tile(Tile::StayAwake) => {
 				self.awake = !self.awake;
+				play(if self.awake {
+					Effect::ToggleOn
+				} else {
+					Effect::ToggleOff
+				});
 				self.tell_bar(AWAKE, self.awake.into());
 			}
 			Target::Volume => {
 				self.sound.toggle_mute();
 				self.volume = self.sound.volume();
+				play(Effect::Volume);
 			}
 			Target::Brightness => return None,
 			Target::Outputs => self.show_list(List::Outputs),

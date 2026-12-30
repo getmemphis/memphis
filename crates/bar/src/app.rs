@@ -7,6 +7,7 @@ use memphis_core::{
 	bar::{self, App as Group, Command, HEIGHT, MARGIN, Place, Screen, State, Status, Tab, Target},
 	geometry::{Rect, WindowId},
 };
+use memphis_ui::sound::{Effect, play};
 use memphis_ui::{Panel, Size, access, theme};
 use windows::Win32::{
 	Foundation::HWND,
@@ -383,7 +384,12 @@ impl App {
 		let screen = &self.state.screens[at];
 		match target {
 			Target::Launcher => Some(Command::OpenLauncher(screen.id)),
-			Target::Workspace(n) => Some(Command::Workspace(screen.id, n)),
+			Target::Workspace(n) => {
+				if n != screen.active {
+					play(Effect::Workspace);
+				}
+				Some(Command::Workspace(screen.id, n))
+			}
 			Target::App(_) => app?.next(screen.active).map(Command::Focus),
 			Target::Status => {
 				let id = screen.id;
