@@ -25,7 +25,19 @@ function Tick($id, $on) { if ((Ticked $id) -ne $on) { (Part $id).GetCurrentPatte
 function Value($key, $name) { (Get-ItemProperty $key -EA 0).$name }
 function Setup-Open { Start-Process $Setup; Page "Let$($q)s set up memphis" }
 function To-Options { Setup-Open; Push Main; Page "It$($q)s free software"; Push Main; Page 'Make yourself at home'; Tick RestorePoint $false }
-function Setup-Closed { Until 'setup is still open' { -not (Get-Process memphis-setup, 'memphis-uninstall-*' -EA 0) } }
+function Setup-Closed {
+	Until 'setup is still open' { -not (Get-Process memphis-setup, 'memphis-uninstall-*' -EA 0) }
+	# Windows writes it down a moment later.
+	Start-Sleep -Milliseconds 700
+	$crash = @(Crashes | ? { $_.RecordId -gt $lastCrash })
+	if ($crash) {
+		$script:lastCrash = $crash[0].RecordId
+		throw "crashed: $(($crash[0].Message -split '\n')[0])"
+	}
+}
+# Newest first. By number, because the clock of a VM can jump.
+function Crashes { Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error' } -MaxEvents 50 -EA 0 | ? { $_.Message -match 'memphis' } }
+$lastCrash = [long](Crashes | select -First 1).RecordId
 function Install([switch]$Shell, [switch]$Now) {
 	To-Options; if ($Shell) { Tick AsShell $true }; Push Main; Page 'memphis is in'; Tick Now ([bool]$Now); Push Main; Setup-Closed
 }
@@ -112,7 +124,10 @@ Check 'puts everything back when it fails' {
 }
 Check 'works with the keyboard' {
 	Clean
-	Setup-Open; [U]::Press(13); Page "It$($q)s free software"; [U]::Press(13); Page 'Make yourself at home'
+	Setup-Open
+	# Windows leaves programs behind that a script starts, until alt was pressed.
+	[U]::Press(18); [void](New-Object -ComObject WScript.Shell).AppActivate('memphis setup'); Until 'setup is not in front' { [U]::GetForegroundWindow() -eq (Window) } 20
+	[U]::Press(13); Page "It$($q)s free software"; [U]::Press(13); Page 'Make yourself at home'
 	$seen = @(); for ($i = 0; $i -lt 14; $i++) { [U]::Press(9); $now = Parts | ? { $_.Current.HasKeyboardFocus } | % { $_.Current.AutomationId }; if ($seen -contains $now) { break }; $seen += $now }
 	Truly "only $($seen -join ', ')" ($seen.Count -eq 11); [U]::Press(27); Setup-Closed; Nothing-Left
 }

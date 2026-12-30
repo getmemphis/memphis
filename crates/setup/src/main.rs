@@ -113,6 +113,14 @@ fn run(remove: Option<PathBuf>) -> Result<()> {
 			let _ = TranslateMessage(&message);
 			DispatchMessageW(&message);
 		}
+		// Before main ends: afterwards Windows takes away the libraries that
+		// are needed for this.
+		if let Some(app) = APP.take() {
+			let window = app.window();
+			drop(app);
+			let _ = DestroyWindow(window);
+		}
+		CoUninitialize();
 		Ok(())
 	}
 }
