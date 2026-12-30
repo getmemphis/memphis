@@ -15,7 +15,7 @@ use memphis_win::claim_single_instance;
 const CHANNEL: Channel = Channel {
 	base_url: match option_env!("MEMPHIS_BASE_URL") {
 		Some(url) => url,
-		None => "https://github.com/0x00ACAB/memphis/releases",
+		None => "https://github.com/getmemphis/memphis/releases",
 	},
 	public_key: env!("MEMPHIS_BUILD_PUBKEY"),
 };

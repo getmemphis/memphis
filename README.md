@@ -6,7 +6,7 @@ the plan: tiling windows, workspaces, a launcher and a little bar, all from the 
 
 **it's early!** right now memphis tiles your windows next to the normal windows desktop and keeps itself up to date. the launcher and the bar come later, and it doesn't replace your shell yet.
 
-it's been tested in a virtual machine so far, so real games and a second monitor are still uncharted. if something acts up there, [tell us](https://github.com/0x00ACAB/memphis/issues)!
+it's been tested in a virtual machine so far, so real games and a second monitor are still uncharted. if something acts up there, [tell us](https://github.com/getmemphis/memphis/issues)!
 
 ## how it works
 
@@ -36,7 +36,7 @@ everything above lives in `%APPDATA%\memphis\config.kdl`, with a note next to ea
 
 ## installing
 
-1. grab `memphis-x.y.z.zip` from the [latest release](https://github.com/0x00ACAB/memphis/releases/latest)
+1. grab `memphis-x.y.z.zip` from the [latest release](https://github.com/getmemphis/memphis/releases/latest)
 2. extract it into `%LOCALAPPDATA%\memphis`
 3. run `memphis.exe`
 
