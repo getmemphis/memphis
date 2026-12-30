@@ -7,13 +7,15 @@ mod hotkeys;
 mod launcher;
 mod manager;
 mod shell;
+mod watch;
 mod windows;
 
-use std::{cell::RefCell, mem, panic, process::ExitCode, ptr};
+use std::{cell::RefCell, env, mem, panic, process::ExitCode, ptr};
 
 use memphis_core::{
 	config::{Config, DEFAULT},
 	desktop::Request,
+	shell::Args,
 };
 use memphis_win::{claim_single_instance, wide};
 use windows_sys::Win32::{
@@ -26,6 +28,7 @@ use config_file::ConfigFile;
 use hotkeys::Hotkeys;
 use launcher::Launcher;
 use manager::Manager;
+use watch::Watch;
 
 /// Checks whether windows ended up where they should.
 const VERIFY_TIMER: usize = 1;
@@ -42,6 +45,7 @@ struct App {
 	hotkeys: Option<Hotkeys>,
 	launcher: Launcher,
 	file: ConfigFile,
+	watch: Option<Watch>,
 	failed_reads: u32,
 	/// The timer for `VERIFY_TIMER` is running.
 	checking: bool,
@@ -58,6 +62,7 @@ fn main() -> ExitCode {
 	if !claim_single_instance("Local\\memphis-wm") {
 		return ExitCode::SUCCESS;
 	}
+	let args = Args::parse(env::args().skip(1));
 	let default_hook = panic::take_hook();
 	panic::set_hook(Box::new(move |info| {
 		manager::rescue();
@@ -65,14 +70,14 @@ fn main() -> ExitCode {
 	}));
 	// SAFETY: plain Win32 window setup and message loop on one thread; every
 	// string is NUL-terminated and outlives its call.
-	if unsafe { run() } {
+	if unsafe { run(&args) } {
 		ExitCode::SUCCESS
 	} else {
 		ExitCode::FAILURE
 	}
 }
 
-unsafe fn run() -> bool {
+unsafe fn run(args: &Args) -> bool {
 	unsafe {
 		SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 		let instance = GetModuleHandleW(ptr::null());
@@ -112,6 +117,7 @@ unsafe fn run() -> bool {
 			hotkeys: None,
 			launcher: Launcher::new(window),
 			file: ConfigFile::open(),
+			watch: Watch::new(args),
 			failed_reads: 0,
 			checking: false,
 		}));
@@ -139,12 +145,15 @@ unsafe fn message_loop(window: HWND) {
 				TranslateMessage(&message);
 				DispatchMessageW(&message);
 			}
-			let (changed, launcher) = APP.with_borrow(|app| {
+			let (changed, launcher, watched) = APP.with_borrow(|app| {
 				let app = app.as_ref();
-				let changed = app.and_then(|a| a.file.changed_event());
-				(changed, app.and_then(|a| a.launcher.process()))
+				(
+					app.and_then(|a| a.file.changed_event()),
+					app.and_then(|a| a.launcher.process()),
+					app.and_then(|a| Some(a.watch.as_ref()?.process())),
+				)
 			});
-			let handles: Vec<_> = changed.into_iter().chain(launcher).collect();
+			let handles: Vec<_> = [changed, launcher, watched].into_iter().flatten().collect();
 			let result = MsgWaitForMultipleObjectsEx(
 				handles.len() as u32,
 				handles.as_ptr(),
@@ -159,6 +168,11 @@ unsafe fn message_loop(window: HWND) {
 						app.launcher.ended();
 					}
 				});
+			} else if signaled.is_some() && signaled == watched {
+				let watch = APP.with_borrow_mut(|app| app.as_mut()?.watch.take());
+				if watch.is_some_and(|w| w.restart()) {
+					windows::close(window);
+				}
 			} else if signaled.is_some() {
 				APP.with_borrow_mut(|app| {
 					if let Some(app) = app {
