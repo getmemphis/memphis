@@ -1,0 +1,32 @@
+; right click this file and pick "Install", then choose "memphis dark" in the mouse settings
+[Version]
+signature="$CHICAGO$"
+
+[DefaultInstall]
+CopyFiles=Files
+AddReg=Scheme
+
+[DestinationDirs]
+Files=10,"Cursors\memphis-dark"
+
+[Files]
+arrow.cur
+help.cur
+working.ani
+wait.ani
+precise.cur
+text.cur
+pen.cur
+no.cur
+size-ns.cur
+size-we.cur
+size-nwse.cur
+size-nesw.cur
+move.cur
+up.cur
+hand.cur
+place.cur
+person.cur
+
+[Scheme]
+HKCU,"Control Panel\Cursors\Schemes","memphis dark",0x00020000,"%10%\Cursors\memphis-dark\arrow.cur,%10%\Cursors\memphis-dark\help.cur,%10%\Cursors\memphis-dark\working.ani,%10%\Cursors\memphis-dark\wait.ani,%10%\Cursors\memphis-dark\precise.cur,%10%\Cursors\memphis-dark\text.cur,%10%\Cursors\memphis-dark\pen.cur,%10%\Cursors\memphis-dark\no.cur,%10%\Cursors\memphis-dark\size-ns.cur,%10%\Cursors\memphis-dark\size-we.cur,%10%\Cursors\memphis-dark\size-nwse.cur,%10%\Cursors\memphis-dark\size-nesw.cur,%10%\Cursors\memphis-dark\move.cur,%10%\Cursors\memphis-dark\up.cur,%10%\Cursors\memphis-dark\hand.cur,%10%\Cursors\memphis-dark\place.cur,%10%\Cursors\memphis-dark\person.cur"

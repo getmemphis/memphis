@@ -1,0 +1,32 @@
+; right click this file and pick "Install", then choose "memphis light" in the mouse settings
+[Version]
+signature="$CHICAGO$"
+
+[DefaultInstall]
+CopyFiles=Files
+AddReg=Scheme
+
+[DestinationDirs]
+Files=10,"Cursors\memphis-light"
+
+[Files]
+arrow.cur
+help.cur
+working.ani
+wait.ani
+precise.cur
+text.cur
+pen.cur
+no.cur
+size-ns.cur
+size-we.cur
+size-nwse.cur
+size-nesw.cur
+move.cur
+up.cur
+hand.cur
+place.cur
+person.cur
+
+[Scheme]
+HKCU,"Control Panel\Cursors\Schemes","memphis light",0x00020000,"%10%\Cursors\memphis-light\arrow.cur,%10%\Cursors\memphis-light\help.cur,%10%\Cursors\memphis-light\working.ani,%10%\Cursors\memphis-light\wait.ani,%10%\Cursors\memphis-light\precise.cur,%10%\Cursors\memphis-light\text.cur,%10%\Cursors\memphis-light\pen.cur,%10%\Cursors\memphis-light\no.cur,%10%\Cursors\memphis-light\size-ns.cur,%10%\Cursors\memphis-light\size-we.cur,%10%\Cursors\memphis-light\size-nwse.cur,%10%\Cursors\memphis-light\size-nesw.cur,%10%\Cursors\memphis-light\move.cur,%10%\Cursors\memphis-light\up.cur,%10%\Cursors\memphis-light\hand.cur,%10%\Cursors\memphis-light\place.cur,%10%\Cursors\memphis-light\person.cur"
