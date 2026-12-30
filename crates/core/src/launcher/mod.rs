@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+pub mod field;
+pub mod list;
 pub mod matching;
 pub mod sum;
 
@@ -37,4 +39,39 @@ pub struct Entry {
 	pub matched: Vec<usize>,
 	/// Higher is better, within the group.
 	pub score: u32,
+}
+
+/// What the text in the field is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+	Search,
+	Run,
+	Sum,
+	Power,
+}
+
+impl Mode {
+	/// The mode and the text without its sign.
+	pub fn of(text: &str) -> (Self, &str) {
+		let signs = [('>', Self::Run), ('=', Self::Sum), (':', Self::Power)];
+		signs
+			.iter()
+			.find_map(|(sign, mode)| Some((*mode, text.strip_prefix(*sign)?)))
+			.unwrap_or((Self::Search, text))
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn signs_choose_the_mode() {
+		assert_eq!(Mode::of(">notepad"), (Mode::Run, "notepad"));
+		assert_eq!(Mode::of("= 1+1"), (Mode::Sum, " 1+1"));
+		assert_eq!(Mode::of(":"), (Mode::Power, ""));
+		assert_eq!(Mode::of("a>b"), (Mode::Search, "a>b"));
+		assert_eq!(Mode::of("/emo"), (Mode::Search, "/emo"));
+		assert_eq!(Mode::of(""), (Mode::Search, ""));
+	}
 }
