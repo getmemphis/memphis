@@ -1,4 +1,4 @@
-use std::{env, os::windows::process::CommandExt, path::PathBuf, process, sync::mpsc, thread};
+use std::{env, os::windows::process::CommandExt, process, sync::mpsc, thread};
 
 use memphis_core::{
 	bar::Volume,
@@ -18,6 +18,7 @@ use windows::Win32::{
 	Foundation::*,
 	UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
+use windows::core::{HSTRING, w};
 
 use crate::{
 	OUTPUTS_TIMER, SOUND, bt,
@@ -526,7 +527,7 @@ impl App {
 			}
 			Target::Power(power) => return Some(Then::Power(power)),
 			Target::Settings => {
-				open_config();
+				open_settings();
 				return Some(Then::Close);
 			}
 		}
@@ -575,15 +576,26 @@ impl App {
 	}
 }
 
-/// Until there is a settings app.
-fn open_config() {
+fn open_settings() {
 	const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
-	let Some(folder) = env::var_os("APPDATA") else {
-		return;
-	};
-	let file = PathBuf::from(folder).join("memphis").join("config.kdl");
-	let _ = process::Command::new("notepad.exe")
-		.arg(file)
-		.creation_flags(CREATE_NEW_PROCESS_GROUP)
-		.spawn();
+	let result = env::current_exe()
+		.map(|exe| exe.with_file_name("memphis-settings.exe"))
+		.and_then(|exe| {
+			process::Command::new(exe)
+				.creation_flags(CREATE_NEW_PROCESS_GROUP)
+				.spawn()
+				.map(|_| ())
+		});
+	if let Err(error) = result {
+		let text = HSTRING::from(format!("Couldn't open settings.\n{error}"));
+		// SAFETY: both strings outlive the call.
+		unsafe {
+			let _ = MessageBoxW(
+				None,
+				&text,
+				w!("memphis"),
+				MB_OK | MB_ICONWARNING | MB_SETFOREGROUND,
+			);
+		}
+	}
 }

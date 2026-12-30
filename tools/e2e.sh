@@ -146,6 +146,7 @@ echo "ok: a missing updater is logged"
 publish 0.4.0 good
 start
 wait_until "0.4.0 is staged" is next 0.4.0
+[[ -s $app/versions/0.4.0/memphis-settings.exe ]] || fail "settings are missing from the update"
 stop
 rm "$app/versions/0.4.0/memphis-wm.exe"
 start
