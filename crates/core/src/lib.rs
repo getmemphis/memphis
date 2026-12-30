@@ -1,8 +1,10 @@
 //! Everything memphis decides without talking to Windows.
 
 pub mod crash;
+pub mod desktop;
 pub mod geometry;
 pub mod manifest;
+pub mod parking;
 mod retry;
 pub mod state;
 pub mod strip;

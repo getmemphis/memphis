@@ -30,6 +30,22 @@ impl Rect {
 			&& other.y < self.bottom()
 	}
 
+	/// Squared distance between the closest edges, 0 when touching.
+	pub fn distance(&self, other: &Rect) -> i64 {
+		let dx = (other.x - self.right()).max(self.x - other.right()).max(0);
+		let dy = (other.y - self.bottom())
+			.max(self.y - other.bottom())
+			.max(0);
+		i64::from(dx).pow(2) + i64::from(dy).pow(2)
+	}
+
+	/// The same size, centred on `area`. What is too large starts top left.
+	pub fn centred_on(&self, area: &Rect) -> Rect {
+		let x = area.x + ((area.w - self.w) / 2).max(0);
+		let y = area.y + ((area.h - self.h) / 2).max(0);
+		Rect::new(x, y, self.w, self.h)
+	}
+
 	pub fn contains(&self, other: &Rect) -> bool {
 		self.x <= other.x
 			&& self.y <= other.y
