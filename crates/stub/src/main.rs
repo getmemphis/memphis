@@ -4,7 +4,7 @@
 #![windows_subsystem = "windows"]
 
 use std::{
-	env, fs, mem,
+	env, fs,
 	process::{self, Command, ExitCode},
 	ptr,
 	time::{Duration, Instant},
@@ -83,14 +83,17 @@ fn run(args: &Args) -> Result<(), String> {
 
 	let started = Instant::now();
 	let mut crashes = CrashCounter::new();
-	let mut signing_in = args.shell && args.again.is_none();
+	let signing_in = args.shell && args.again.is_none();
+	if signing_in {
+		shell::prepare_autostart();
+	}
 	loop {
 		let mut wm = command(&state, version, "memphis-wm.exe");
 		wm.args([WATCH, &process::id().to_string()]);
 		if args.shell {
 			wm.arg(SHELL);
 		}
-		if mem::take(&mut signing_in) {
+		if signing_in {
 			wm.arg(SIGN_IN);
 		}
 		let code = wm.status().ok().and_then(|s| s.code());

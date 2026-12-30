@@ -9,7 +9,7 @@ use std::{
 };
 
 use windows_sys::Win32::{
-	Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR},
+	Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WAIT_OBJECT_0, WIN32_ERROR},
 	System::{
 		Registry::{
 			HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
@@ -18,7 +18,10 @@ use windows_sys::Win32::{
 		Shutdown::{
 			EWX_LOGOFF, ExitWindowsEx, SHTDN_REASON_FLAG_PLANNED, SHTDN_REASON_MAJOR_OTHER,
 		},
-		Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject},
+		Threading::{
+			CreateEventW, EVENT_MODIFY_STATE, OpenEventW, OpenProcess, PROCESS_SYNCHRONIZE,
+			SYNCHRONIZATION_SYNCHRONIZE, SetEvent, WaitForSingleObject,
+		},
 	},
 	UI::WindowsAndMessaging::FindWindowW,
 };
@@ -27,6 +30,9 @@ use crate::wide;
 
 const KEY: &str = r"Software\Microsoft\Windows NT\CurrentVersion\Winlogon";
 const VALUE: &str = "Shell";
+
+/// Set once the autostart apps were started.
+const AUTOSTARTED: &str = "Local\\memphis-autostarted";
 
 const EXPLORER_TRIES: usize = 2;
 const EXPLORER_TIME: Duration = Duration::from_secs(15);
@@ -82,6 +88,30 @@ fn check(result: WIN32_ERROR) -> io::Result<()> {
 	match result {
 		ERROR_SUCCESS => Ok(()),
 		e => Err(io::Error::from_raw_os_error(e as i32)),
+	}
+}
+
+/// Lets the window managers of this process agree on who starts the autostart
+/// apps. One can crash before it gets to that.
+pub fn prepare_autostart() {
+	// SAFETY: the name is NUL-terminated. The handle is kept open on purpose.
+	unsafe { CreateEventW(ptr::null(), 1, 0, wide(AUTOSTARTED).as_ptr()) };
+}
+
+/// Whether nobody started the autostart apps since `prepare_autostart`. Only
+/// the first call says so.
+pub fn claim_autostart() -> bool {
+	let access = EVENT_MODIFY_STATE | SYNCHRONIZATION_SYNCHRONIZE;
+	// SAFETY: the name is NUL-terminated, and the handle is closed only here.
+	unsafe {
+		let event = OpenEventW(access, 0, wide(AUTOSTARTED).as_ptr());
+		if event.is_null() {
+			return true;
+		}
+		let first = WaitForSingleObject(event, 0) != WAIT_OBJECT_0;
+		SetEvent(event);
+		CloseHandle(event);
+		first
 	}
 }
 

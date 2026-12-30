@@ -18,7 +18,7 @@ use memphis_core::{
 	desktop::Request,
 	shell::Args,
 };
-use memphis_win::{claim_single_instance, wide};
+use memphis_win::{claim_single_instance, shell::claim_autostart, wide};
 use windows_sys::Win32::{
 	Foundation::{HWND, LPARAM, LRESULT, WAIT_OBJECT_0, WPARAM},
 	System::{LibraryLoader::GetModuleHandleW, Threading::INFINITE},
@@ -126,7 +126,7 @@ unsafe fn run(args: &Args) -> bool {
 			app.load_config(window);
 			app.manager.adopt_all();
 		});
-		if args.sign_in {
+		if args.sign_in && claim_autostart() {
 			autostart::start_all();
 		}
 

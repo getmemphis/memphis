@@ -5,7 +5,7 @@ use crate::crash::{ENDED_BY_WINDOWS, is_crash};
 
 /// memphis is the shell, there is no explorer to fall back on.
 pub const SHELL: &str = "--shell";
-/// Someone just signed in, so autostart apps have to start.
+/// Someone signed in, so autostart apps have to start if they didn't yet.
 pub const SIGN_IN: &str = "--sign-in";
 /// Followed by the id of a process to wait for first.
 pub const AGAIN: &str = "--again";
