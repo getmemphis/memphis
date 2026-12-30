@@ -29,6 +29,14 @@ cp "$app/memphis.exe" "$app/versions/$version/"*.exe "$out/"
 # Setup has all of them inside.
 mkdir "$out/files"
 cp "$out/"*.exe "$out/files/"
+# Package both cursor themes; setup writes the theme that matches Windows.
+for theme in light dark; do
+	for cursor in "$PWD"/assets/cursors/"$theme"/*.{cur,ani}; do
+		[[ -e $cursor ]] || continue
+		name=$(basename "$cursor")
+		cp "$cursor" "$out/files/cursor-$theme-$name"
+	done
+done
 MEMPHIS_FILES=$out/files MEMPHIS_VERSION=$version \
 	cargo build --quiet --locked --release -p memphis-setup --target "$target"
 rm -r "$out/files"
