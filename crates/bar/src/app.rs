@@ -16,6 +16,7 @@ use crate::{
 	draw::{AppView, View},
 	icons::{Icons, program},
 	on_bar_message, popup,
+	quick::Quick,
 	status::Watcher,
 };
 
@@ -49,6 +50,7 @@ pub struct App {
 	scrolled: f32,
 	/// Shows the volume. Made when it is first needed.
 	popup: Option<Panel>,
+	quick: Quick,
 }
 
 /// The bar on one monitor.
@@ -141,6 +143,7 @@ impl App {
 			clock: clock::now(),
 			scrolled: 0.0,
 			popup: None,
+			quick: Quick::default(),
 		}
 	}
 
@@ -238,6 +241,7 @@ impl App {
 			time: &self.clock.time,
 			date: &self.clock.date,
 			hover: bar.hover,
+			open: self.quick.is_open() && screen.focused,
 			focus: bar.focus,
 		};
 		let margin = MARGIN * screen.dpi as i32 / 96;
@@ -262,17 +266,20 @@ impl App {
 		let controls = (bar.places.iter())
 			.map(|p| {
 				let (id, name, status) = describe(p.target, screen, &apps, &bar.groups);
-				let (name, can_press) = match p.target {
-					Target::Status => (self.status.describe(), false),
-					Target::Clock => (format!("{} {}", self.clock.time, self.clock.date), false),
-					Target::More(_) => (name, false),
-					_ => (name, true),
+				let (name, kind) = match p.target {
+					Target::Status => (self.status.describe(), access::Kind::Button),
+					Target::Clock => (
+						format!("{} {}", self.clock.time, self.clock.date),
+						access::Kind::Text,
+					),
+					Target::More(_) => (name, access::Kind::Text),
+					_ => (name, access::Kind::Button),
 				};
 				access::Control {
 					id,
 					name,
 					status,
-					can_press,
+					kind,
 					place: access::Place {
 						left: f64::from(place.0) + f64::from(p.x * scale),
 						top: f64::from(place.1),
@@ -367,7 +374,12 @@ impl App {
 			Target::Launcher => Some(Command::OpenLauncher(screen.id)),
 			Target::Workspace(n) => Some(Command::Workspace(screen.id, n)),
 			Target::App(_) => app?.next(screen.active).map(Command::Focus),
-			Target::More(_) | Target::Status | Target::Clock => None,
+			Target::Status => {
+				let id = screen.id;
+				self.toggle_quick(id);
+				None
+			}
+			Target::More(_) | Target::Clock => None,
 		}
 	}
 
@@ -396,6 +408,30 @@ impl App {
 		Some(window)
 	}
 
+	pub fn toggle_quick(&mut self, monitor: isize) {
+		let Some(bar) = self.bars.get(&monitor).filter(|b| b.panel.is_shown()) else {
+			return;
+		};
+		let margin = (MARGIN as f32 * bar.scale) as i32;
+		let place = Rect {
+			x: bar.bounds.x + margin,
+			y: bar.top,
+			w: bar.bounds.w - 2 * margin,
+			h: (HEIGHT as f32 * bar.scale) as i32,
+		};
+		self.quick
+			.toggle(self.window, place, bar.bounds.y, bar.scale);
+	}
+
+	pub fn quick_opened(&mut self, window: HWND) {
+		self.quick.opened(window);
+		self.draw_all();
+	}
+
+	pub fn stay_awake(&mut self, awake: bool) {
+		self.quick.stay_awake(awake);
+	}
+
 	pub fn unfocus(&mut self, window: HWND) {
 		if let Some((at, bar)) = self.find(window)
 			&& bar.focus.take().is_some()
@@ -413,7 +449,12 @@ impl App {
 			self.draw(at);
 			return Some(Command::Leave);
 		}
-		let focus = bar.focus?;
+		let Some(focus) = bar.focus else {
+			// Quick settings gave the keyboard back.
+			bar.focus = Some(Target::Status);
+			self.draw(at);
+			return None;
+		};
 		let to = match key {
 			VK_LEFT => bar::neighbour(&bar.places, focus, false),
 			VK_RIGHT => bar::neighbour(&bar.places, focus, true),
@@ -456,14 +497,14 @@ impl App {
 			VK_VOLUME_UP => self.change_volume(VOLUME_STEP),
 			VK_VOLUME_DOWN => self.change_volume(-VOLUME_STEP),
 			_ => {
-				self.watcher.toggle_mute();
+				self.watcher.sound.toggle_mute();
 				self.show_volume();
 			}
 		}
 	}
 
 	fn change_volume(&mut self, percent: f32) {
-		self.watcher.change_volume(percent);
+		self.watcher.sound.change_volume(percent);
 		self.show_volume();
 	}
 
@@ -490,7 +531,7 @@ impl App {
 			screen.bounds.x + (screen.bounds.w - width) / 2,
 			bar.top - ((popup::SIZE.h + popup::GAP) * bar.scale) as i32,
 		);
-		let output = self.watcher.output_name();
+		let output = self.watcher.sound.output_name();
 		let _ = panel.show_at(place, popup::SIZE, bar.scale, |canvas| {
 			popup::draw(canvas, &theme(), volume, &output);
 		});

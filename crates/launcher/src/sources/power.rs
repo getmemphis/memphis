@@ -3,23 +3,15 @@ use std::path::Path;
 use memphis_core::{
 	config::LauncherConfig,
 	launcher::{Entry, Group, Icon, Mode, finder::Finder, history::History},
+	quick,
 	shell::{Setting, command_line, memphis_in, setting},
 };
+use memphis_ui::power;
 use memphis_win::shell;
-use windows::{
-	Win32::{
-		Foundation::*,
-		Security::*,
-		System::{Power::SetSuspendState, Shutdown::*, Threading::*},
-	},
-	core::{Error, Result},
-};
+use windows::Win32::Foundation::HWND;
 
 use super::Source;
-use crate::{
-	ask::may_end,
-	open::{Action, How},
-};
+use crate::open::{Action, How};
 
 pub struct Power {
 	wm: Option<HWND>,
@@ -104,21 +96,12 @@ impl Source for Power {
 	}
 
 	fn open(&self, id: &str, _: How) -> Option<Action> {
-		// Nothing is forced, so programs can still ask to save.
 		Some(match id {
-			// SAFETY: always works or fails harmlessly.
-			"power:lock" => Action::Call("Lock", || unsafe { LockWorkStation() }),
-			"power:sleep" => Action::Call("Sleep", || {
-				may_shut_down()?;
-				// SAFETY: always works or fails harmlessly.
-				match unsafe { SetSuspendState(0, 0, 0) } {
-					0 => Err(Error::from_thread()),
-					_ => Ok(()),
-				}
-			}),
-			"power:sign-out" => Action::Call("Sign out", || end(EWX_LOGOFF)),
-			"power:restart" => Action::Call("Restart", || end(EWX_REBOOT)),
-			"power:shut-down" => Action::Call("Shut down", || end(EWX_POWEROFF)),
+			"power:lock" => Action::Call("Lock", || power::run(quick::Power::Lock)),
+			"power:sleep" => Action::Call("Sleep", || power::run(quick::Power::Sleep)),
+			"power:sign-out" => Action::Call("Sign out", || power::run(quick::Power::SignOut)),
+			"power:restart" => Action::Call("Restart", || power::run(quick::Power::Restart)),
+			"power:shut-down" => Action::Call("Shut down", || power::run(quick::Power::ShutDown)),
 			"power:use-shell" => Action::Tell(use_shell),
 			"power:stop-shell" => Action::Tell(stop_shell),
 			"power:desktop" => Action::Close(self.wm?),
@@ -129,7 +112,7 @@ impl Source for Power {
 
 const STARTS: &str = "memphis is your shell from the next sign-in on.
 
-There is no clock, volume or tray yet. To go back, open the launcher and type :stop";
+There is no tray yet. To go back, open the launcher and type :stop";
 
 /// The path of memphis.exe, and whether it is the shell.
 fn current() -> std::result::Result<(String, Setting), String> {
@@ -170,37 +153,4 @@ fn stop_shell() -> String {
 
 fn did_not_work(reason: String) -> String {
 	format!("That didn't work.\n{reason}")
-}
-
-fn end(how: EXIT_WINDOWS_FLAGS) -> Result<()> {
-	if !shell::taskbar_is_open() && !may_end(how == EWX_LOGOFF) {
-		return Ok(());
-	}
-	may_shut_down()?;
-	let reason = SHTDN_REASON_MAJOR_OTHER | SHTDN_REASON_FLAG_PLANNED;
-	// SAFETY: always works or fails harmlessly.
-	unsafe { ExitWindowsEx(how, reason) }
-}
-
-/// Every user has this right, but it has to be switched on.
-fn may_shut_down() -> Result<()> {
-	// SAFETY: plain Win32 calls with pointers to locals.
-	unsafe {
-		let mut token = HANDLE::default();
-		OpenProcessToken(
-			GetCurrentProcess(),
-			TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
-			&mut token,
-		)?;
-		let mut rights = TOKEN_PRIVILEGES {
-			PrivilegeCount: 1,
-			..Default::default()
-		};
-		rights.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
-		let luid = &mut rights.Privileges[0].Luid;
-		let result = LookupPrivilegeValueW(None, SE_SHUTDOWN_NAME, luid)
-			.and_then(|()| AdjustTokenPrivileges(token, false, Some(&rights), 0, None, None));
-		let _ = CloseHandle(token);
-		result
-	}
 }

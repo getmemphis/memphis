@@ -9,11 +9,15 @@ mod clock;
 mod draw;
 mod icons;
 mod popup;
+mod quick;
 mod status;
 
 use std::{cell::RefCell, env, process::ExitCode};
 
-use memphis_core::bar::{Command, State};
+use memphis_core::{
+	bar::{Command, State},
+	quick::{AWAKE, OPENED},
+};
 use memphis_ui::{Panel, access};
 use windows::{
 	Win32::{
@@ -39,6 +43,8 @@ const STATUS: u32 = WM_APP + 4;
 const APPBAR: u32 = WM_APP + 5;
 /// From the wm: the bar on the monitor in `lparam` gets the keyboard.
 const FOCUS: u32 = WM_APP + 6;
+/// From the wm: opens or closes quick settings there.
+const QUICK: u32 = WM_APP + 7;
 
 const CLOCK_TIMER: usize = 1;
 const REST_TIMER: usize = 2;
@@ -199,6 +205,15 @@ unsafe extern "system" fn on_message(
 				// SAFETY: our own window. The wm allowed it.
 				let _ = unsafe { SetForegroundWindow(bar) };
 			}
+		}
+		QUICK => {
+			with_app(|app| app.toggle_quick(lparam.0));
+		}
+		OPENED => {
+			with_app(|app| app.quick_opened(HWND(wparam.0 as *mut _)));
+		}
+		AWAKE => {
+			with_app(|app| app.stay_awake(wparam.0 != 0));
 		}
 		ICONS => {
 			with_app(|app| app.icons_arrived());

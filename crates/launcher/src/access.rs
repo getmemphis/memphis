@@ -205,6 +205,7 @@ impl IRawElementProviderSimple_Impl for Element_Impl {
 				Part::List => text("results"),
 				Part::Item(_) => text(&self.item(|i| i.id.clone())?),
 			},
+			UIA_IsEnabledPropertyId => VARIANT::from(true),
 			UIA_IsKeyboardFocusablePropertyId => {
 				VARIANT::from(matches!(self.part, Part::Text | Part::Item(_)))
 			}

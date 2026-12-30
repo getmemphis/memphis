@@ -16,6 +16,8 @@ use crate::{helper::Helper, shell, windows};
 const TEXT: usize = 0x6d62;
 /// Gives the bar on the monitor in `lparam` the keyboard.
 const FOCUS: u32 = WM_APP + 6;
+/// The same for quick settings.
+const QUICK: u32 = WM_APP + 7;
 /// The bar only takes a moment, unless something is wrong with it.
 const PATIENCE_MS: u32 = 200;
 
@@ -110,12 +112,21 @@ impl Bar {
 
 	/// Gives it the keyboard on the monitor with this id.
 	pub fn focus(&self, monitor: isize) {
+		self.post(FOCUS, monitor);
+	}
+
+	/// Opens quick settings there, or closes it.
+	pub fn open_quick_settings(&self, monitor: isize) {
+		self.post(QUICK, monitor);
+	}
+
+	fn post(&self, message: u32, monitor: isize) {
 		if let (Some(window), Some(process)) = (self.helper.window(), self.helper.process_id()) {
 			// Only whoever got the key press may hand out the keyboard.
 			// SAFETY: accepts any values.
 			unsafe {
 				AllowSetForegroundWindow(process);
-				PostMessageW(window, FOCUS, 0, monitor);
+				PostMessageW(window, message, 0, monitor);
 			}
 		}
 	}

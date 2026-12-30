@@ -28,6 +28,7 @@ dialogs and tiny windows float on top. fullscreen games are left alone, and so a
 | `alt` + `v` | float, and back |
 | `alt` + `d` | open the launcher |
 | `alt` + `b` | go to the bar |
+| `alt` + `a` | open quick settings |
 | `alt` + `t` | open a terminal |
 | `alt` + `q` | close the window |
 | `alt` + `shift` + `e` | quit memphis and get all your windows back |
@@ -64,6 +65,8 @@ Mod+D { open-launcher; }
 it sits at the bottom of every monitor and shows your workspaces, your open apps, the network, the volume, your battery if you have one, and the time. it hides when a game goes fullscreen.
 
 click an app to go to it, click again for its next window, middle click to close it. scroll over the icons on the right to change the volume.
+
+click those icons, or press `alt` + `a`, for quick settings: volume and where the sound comes out, brightness, dark mode, wifi and bluetooth on or off, and restarting or shutting down. there's also a little cup that keeps your pc awake until you quit memphis.
 
 no mouse? `alt` + `b`, then the arrow keys. `enter` opens, `delete` closes a window, `esc` goes back.
 
@@ -119,7 +122,7 @@ tools/e2e.sh            # real updates, under wine
 tools/package.sh dist/x # the exes and the zip
 ```
 
-`tools/vm` has checks for tiling, shortcuts, the launcher, the bar and running as the shell that need a real windows.
+`tools/vm` has checks for tiling, shortcuts, the launcher, the bar, quick settings and running as the shell that need a real windows.
 
 ## say hi
 

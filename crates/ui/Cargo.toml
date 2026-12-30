@@ -9,22 +9,34 @@ repository.workspace = true
 [dependencies]
 windows-core = "0.101"
 memphis-core = { path = "../core" }
+memphis-win = { path = "../win" }
 windows-numerics = "0.101"
 windows = { version = "0.101", features = [
+	"Win32_Devices_FunctionDiscovery",
+	"Win32_Devices_Properties",
 	"Win32_Graphics_Direct2D",
 	"Win32_Graphics_Direct2D_Common",
 	"Win32_Graphics_DirectWrite",
 	"Win32_Graphics_Dxgi_Common",
 	"Win32_Graphics_Gdi",
+	"Win32_Media_Audio",
+	"Win32_Media_Audio_Endpoints",
+	"Win32_Security",
 	"Win32_System_Com",
+	"Win32_System_Com_StructuredStorage",
 	"Win32_System_LibraryLoader",
 	"Win32_System_Memory",
 	"Win32_System_Ole",
+	"Win32_System_Power",
 	"Win32_System_Registry",
+	"Win32_System_Shutdown",
+	"Win32_System_SystemServices",
+	"Win32_System_Threading",
 	"Win32_System_Variant",
 	"Win32_UI_Accessibility",
 	"Win32_UI_HiDpi",
 	"Win32_UI_Shell",
 	"Win32_UI_Shell_Common",
+	"Win32_UI_Shell_PropertiesSystem",
 	"Win32_UI_WindowsAndMessaging",
 ] }

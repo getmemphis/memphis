@@ -25,6 +25,8 @@ pub struct View<'a> {
 	pub date: &'a str,
 	/// Below the mouse.
 	pub hover: Option<Target>,
+	/// Quick settings are.
+	pub open: bool,
 	/// Has the keyboard.
 	pub focus: Option<Target>,
 }
@@ -91,7 +93,8 @@ impl View<'_> {
 			..area(place.x, place.w)
 		};
 		let active = place.target == Target::Workspace(self.screen.active);
-		if self.hover == Some(place.target) && !active {
+		let open = self.open && place.target == Target::Status;
+		if (self.hover == Some(place.target) || open) && !active {
 			let around = match place.target {
 				Target::App(_) | Target::Launcher => grown(wide, 4.0),
 				_ => wide,

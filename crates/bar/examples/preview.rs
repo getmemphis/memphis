@@ -181,6 +181,7 @@ fn show(look: &Look, scene: &Scene) -> Result<Image> {
 		time: "03:24",
 		date: "30 Dec",
 		hover: scene.hover,
+		open: false,
 		focus: scene.focus,
 	};
 	let size = Size {

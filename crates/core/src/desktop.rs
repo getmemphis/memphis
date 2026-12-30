@@ -15,6 +15,7 @@ pub enum Action {
 	Spawn(Vec<String>),
 	OpenLauncher,
 	FocusBar,
+	OpenQuickSettings,
 	CloseWindow,
 	FullscreenWindow,
 	MaximizeColumn,
@@ -41,6 +42,8 @@ pub enum Request {
 	OpenLauncher(Rect),
 	/// On the monitor with this id.
 	FocusBar(isize),
+	/// On the monitor with this id.
+	OpenQuickSettings(isize),
 	Spawn(Vec<String>),
 	Quit,
 }
@@ -525,6 +528,10 @@ impl Desktop {
 			}
 			Action::FocusBar => {
 				return Some(Request::FocusBar(self.screens[self.focused].monitor.id));
+			}
+			Action::OpenQuickSettings => {
+				let id = self.screens[self.focused].monitor.id;
+				return Some(Request::OpenQuickSettings(id));
 			}
 			Action::Quit => return Some(Request::Quit),
 			Action::CloseWindow => return self.focused().map(Request::Close),

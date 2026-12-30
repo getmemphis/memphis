@@ -5,7 +5,6 @@
 
 mod access;
 mod app;
-mod ask;
 mod icons;
 mod open;
 mod panel;

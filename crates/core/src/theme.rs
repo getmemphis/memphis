@@ -2,6 +2,10 @@
 
 /// Always the same, whatever the theme.
 pub const INK: u32 = 0x14103d;
+/// Filled parts of sliders.
+pub const YELLOW: u32 = 0xffd02e;
+/// Inside of icons on dark or colored ground.
+pub const PINK: u32 = 0xff6f9f;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Theme {

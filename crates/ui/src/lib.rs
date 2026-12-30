@@ -2,10 +2,13 @@
 #![cfg(windows)]
 
 pub mod access;
+mod ask;
 mod canvas;
 mod icon;
+pub mod power;
 pub mod preview;
 mod settings;
+pub mod sound;
 mod window;
 
 pub use canvas::{Align, Canvas, Font, Image, Marks, Rect};

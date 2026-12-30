@@ -291,6 +291,7 @@ impl App {
 			Some(Request::Spawn(command)) => shell::spawn(command),
 			Some(Request::OpenLauncher(monitor)) => self.launcher.open(monitor),
 			Some(Request::FocusBar(monitor)) => self.bar.focus(monitor),
+			Some(Request::OpenQuickSettings(monitor)) => self.bar.open_quick_settings(monitor),
 			// Destroying it right here would call back into us.
 			Some(Request::Quit) => windows::close(window),
 			Some(Request::Focus(_)) | None => (),

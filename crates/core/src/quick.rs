@@ -1,6 +1,14 @@
 //! Where everything is in quick settings. All sizes are pixels at 100% scaling.
 
+/// Messages to the bar, above `WM_APP`. The window of quick settings, or 0 when
+/// it closes, is in `wparam`.
+pub const OPENED: u32 = 0x8000 + 10;
+/// Whether the PC should stay awake is in `wparam`.
+pub const AWAKE: u32 = 0x8000 + 11;
+
 pub const WIDTH: f32 = 392.0;
+/// The most it ever needs.
+pub const MOST_HEIGHT: f32 = 660.0;
 
 const LEFT: f32 = 17.0;
 const INNER: f32 = WIDTH - 2.0 * LEFT;
@@ -237,6 +245,16 @@ pub fn slider_value(area: Area, x: f32) -> u8 {
 	((x - area.x) / area.w * 100.0).round().clamp(0.0, 100.0) as u8
 }
 
+/// What stands next to the battery's percentage.
+pub fn battery_text(charging: bool, seconds_left: Option<u32>) -> String {
+	match (charging, seconds_left.map(|s| s / 60)) {
+		(true, _) => "charging".into(),
+		(false, None) => String::new(),
+		(false, Some(minutes @ 0..60)) => format!("about {minutes} min left"),
+		(false, Some(minutes)) => format!("about {} h left", (minutes + 30) / 60),
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -281,7 +299,7 @@ mod tests {
 					assert!(apart, "{a:?} {b:?}");
 				}
 			}
-			assert!(layout.height < 660.0, "{}", layout.height);
+			assert!(layout.height < MOST_HEIGHT, "{}", layout.height);
 		}
 	}
 
@@ -353,6 +371,14 @@ mod tests {
 		assert_eq!(layout.next(None, false), Some(first));
 		assert_eq!(layout.next(Some(first), true), Some(Target::PowerMenu));
 		assert_eq!(layout.next(Some(Target::PowerMenu), false), Some(first));
+	}
+
+	#[test]
+	fn says_how_long_the_battery_lasts() {
+		assert_eq!(battery_text(true, Some(500)), "charging");
+		assert_eq!(battery_text(false, None), "");
+		assert_eq!(battery_text(false, Some(45 * 60)), "about 45 min left");
+		assert_eq!(battery_text(false, Some(5 * 3600 + 600)), "about 5 h left");
 	}
 
 	#[test]

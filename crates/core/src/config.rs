@@ -424,6 +424,7 @@ fn read_action(node: &KdlNode) -> Parsed<Action> {
 	let action = match name {
 		"open-launcher" => Action::OpenLauncher,
 		"focus-bar" => Action::FocusBar,
+		"open-quick-settings" => Action::OpenQuickSettings,
 		"close-window" => Action::CloseWindow,
 		"fullscreen-window" => Action::FullscreenWindow,
 		"maximize-column" => Action::MaximizeColumn,
@@ -541,7 +542,7 @@ mod tests {
 	#[test]
 	fn default_config_parses_with_36_binds() {
 		let config = parse(DEFAULT);
-		assert_eq!(config.binds.len(), 37);
+		assert_eq!(config.binds.len(), 38);
 		assert_eq!(config.new_window, Width::Half);
 		assert_eq!(config.gaps, 10);
 		assert_eq!(config.float_below, 300);
@@ -613,10 +614,10 @@ mod tests {
 	#[test]
 	fn missing_parts_use_defaults() {
 		let empty = parse("");
-		assert_eq!(empty.binds.len(), 37);
+		assert_eq!(empty.binds.len(), 38);
 		let some = parse("layout {\n gaps 4\n}");
 		assert_eq!((some.gaps, some.new_window), (4, Width::Half));
-		assert_eq!(some.binds.len(), 37);
+		assert_eq!(some.binds.len(), 38);
 	}
 
 	#[test]

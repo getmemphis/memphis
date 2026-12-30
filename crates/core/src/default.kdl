@@ -47,6 +47,7 @@ binds {
 	Mod+D { open-launcher; }
 	// Arrow keys move, Enter opens, Delete closes a window, Escape goes back.
 	Mod+B { focus-bar; }
+	Mod+A { open-quick-settings; }
 	Mod+T { spawn "powershell.exe"; }
 
 	Mod+Q { close-window; }

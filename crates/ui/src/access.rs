@@ -16,6 +16,8 @@ use windows::{
 
 /// A screen reader pressed the control with the number in `wparam`.
 pub const PRESSED: u32 = WM_APP + 32;
+/// It moved the slider with the number in `wparam` to the value in `lparam`.
+pub const MOVED: u32 = WM_APP + 33;
 
 /// In pixels on the desktop.
 #[derive(Clone, Copy, Default)]
@@ -26,14 +28,24 @@ pub struct Place {
 	pub height: f64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+	/// Only says something.
+	Text,
+	Button,
+	/// Switched on or off.
+	Switch(bool),
+	/// 0 to 100.
+	Slider(u8),
+}
+
 pub struct Control {
 	/// Stays the same as long as it means the same.
 	pub id: String,
 	pub name: String,
 	/// More about how it is right now.
 	pub status: String,
-	/// Otherwise it only says something.
-	pub can_press: bool,
+	pub kind: Kind,
 	pub place: Place,
 }
 
@@ -53,6 +65,8 @@ thread_local! {
 	IRawElementProviderFragment,
 	IRawElementProviderFragmentRoot,
 	IInvokeProvider,
+	IToggleProvider,
+	IRangeValueProvider,
 	Agile = false
 )]
 struct Element {
@@ -151,7 +165,13 @@ impl IRawElementProviderSimple_Impl for Element_Impl {
 	}
 
 	fn GetPatternProvider(&self, pattern: UIA_PATTERN_ID) -> Result<IUnknown> {
-		if pattern != UIA_InvokePatternId || !self.ask(|c| c.can_press).unwrap_or(false) {
+		let fits = matches!(
+			(self.ask(|c| c.kind), pattern),
+			(Ok(Kind::Button), UIA_InvokePatternId)
+				| (Ok(Kind::Switch(_)), UIA_TogglePatternId)
+				| (Ok(Kind::Slider(_)), UIA_RangeValuePatternId)
+		);
+		if !fits {
 			return nothing();
 		}
 		let element: IRawElementProviderSimple = self.other(self.control).into();
@@ -170,13 +190,15 @@ impl IRawElementProviderSimple_Impl for Element_Impl {
 			});
 		}
 		Ok(match property {
-			UIA_ControlTypePropertyId => VARIANT::from(match self.ask(|c| c.can_press)? {
-				true => UIA_ButtonControlTypeId.0,
-				false => UIA_TextControlTypeId.0,
+			UIA_ControlTypePropertyId => VARIANT::from(match self.ask(|c| c.kind)? {
+				Kind::Text => UIA_TextControlTypeId.0,
+				Kind::Button | Kind::Switch(_) => UIA_ButtonControlTypeId.0,
+				Kind::Slider(_) => UIA_SliderControlTypeId.0,
 			}),
 			UIA_NamePropertyId => text(&self.ask(|c| c.name.clone())?),
 			UIA_ItemStatusPropertyId => text(&self.ask(|c| c.status.clone())?),
 			UIA_AutomationIdPropertyId => text(&self.ask(|c| c.id.clone())?),
+			UIA_IsEnabledPropertyId => VARIANT::from(true),
 			UIA_IsKeyboardFocusablePropertyId => VARIANT::from(true),
 			UIA_HasKeyboardFocusPropertyId => {
 				VARIANT::from(self.content(|c| c.focus) == self.control)
@@ -269,18 +291,64 @@ impl IRawElementProviderFragmentRoot_Impl for Element_Impl {
 	}
 }
 
+impl Element {
+	/// Later, so the screen reader doesn't have to wait for it.
+	fn post(&self, message: u32, value: isize) -> Result<()> {
+		let at = self.control.ok_or_else(gone)?;
+		let window = HWND(self.window as *mut _);
+		// SAFETY: accepts any handle.
+		unsafe { PostMessageW(Some(window), message, WPARAM(at), LPARAM(value)) }
+	}
+}
+
 impl IInvokeProvider_Impl for Element_Impl {
 	fn Invoke(&self) -> Result<()> {
-		let at = self.control.ok_or_else(gone)?;
-		// Later, so the screen reader doesn't have to wait for it.
-		// SAFETY: accepts any handle.
-		unsafe {
-			PostMessageW(
-				Some(HWND(self.window as *mut _)),
-				PRESSED,
-				WPARAM(at),
-				LPARAM(0),
-			)
-		}
+		self.post(PRESSED, 0)
+	}
+}
+
+impl IToggleProvider_Impl for Element_Impl {
+	fn Toggle(&self) -> Result<()> {
+		self.post(PRESSED, 0)
+	}
+
+	fn ToggleState(&self) -> Result<ToggleState> {
+		Ok(match self.ask(|c| c.kind)? {
+			Kind::Switch(true) => ToggleState_On,
+			_ => ToggleState_Off,
+		})
+	}
+}
+
+impl IRangeValueProvider_Impl for Element_Impl {
+	fn SetValue(&self, value: f64) -> Result<()> {
+		self.post(MOVED, value.clamp(0.0, 100.0) as isize)
+	}
+
+	fn Value(&self) -> Result<f64> {
+		Ok(match self.ask(|c| c.kind)? {
+			Kind::Slider(value) => value.into(),
+			_ => 0.0,
+		})
+	}
+
+	fn IsReadOnly(&self) -> Result<windows::core::BOOL> {
+		Ok(false.into())
+	}
+
+	fn Maximum(&self) -> Result<f64> {
+		Ok(100.0)
+	}
+
+	fn Minimum(&self) -> Result<f64> {
+		Ok(0.0)
+	}
+
+	fn LargeChange(&self) -> Result<f64> {
+		Ok(10.0)
+	}
+
+	fn SmallChange(&self) -> Result<f64> {
+		Ok(2.0)
 	}
 }
