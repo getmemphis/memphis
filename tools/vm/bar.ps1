@@ -14,6 +14,8 @@ public static class M {
 	[DllImport("user32")] static extern bool SystemParametersInfo(int a, int b, int[] r, int f);
 	[DllImport("user32")] static extern bool SetCursorPos(int x, int y);
 	[DllImport("user32")] static extern void mouse_event(int f, int x, int y, int d, IntPtr e);
+	[DllImport("user32")] static extern IntPtr SendMessage(IntPtr w, int m, IntPtr a, IntPtr l);
+	public static void SettingsChanged(IntPtr w) { SendMessage(w, 0x1a, IntPtr.Zero, IntPtr.Zero); }
 	public static string Work() { var r = new int[4]; SystemParametersInfo(0x30, 0, r, 0); return string.Join(" ", r); }
 	public static void Move(int x, int y) { SetCursorPos(x, y); mouse_event(1, 0, 0, 0, IntPtr.Zero); Thread.Sleep(150); }
 	public static void Click(int x, int y) { Move(x, y); mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); Thread.Sleep(500); }
@@ -141,6 +143,19 @@ Check 'rests, and stays small' {
 	$size = [math]::Round($p.PrivateMemorySize64 / 1MB, 1)
 	"        $size MiB, $([math]::Round(($p.CPU - $cpu) * 1000)) ms in 5 s"
 	Truly 'busy while nothing happens' ($p.CPU - $cpu -lt 0.05); Truly "$size MiB" ($size -lt 10)
+}
+Check 'follows the text size' {
+	$key = 'HKCU:\Software\Microsoft\Accessibility'; $old = (Get-ItemProperty $key -EA 0).TextScaleFactor
+	$wm = [U]::FindWindow('memphis', 'memphis')
+	try {
+		Set-ItemProperty $key TextScaleFactor 125 -Type DWord
+		[M]::SettingsChanged($wm)
+		Work-Is "0 0 $SW $($SH - [math]::Truncate(68 * $scale * 1.25))"
+	} finally {
+		if ($old) { Set-ItemProperty $key TextScaleFactor $old } else { Remove-ItemProperty $key TextScaleFactor }
+		[M]::SettingsChanged($wm)
+	}
+	Work-Is $reserved
 }
 Check 'gives the space back' {
 	[U]::PostMessage([U]::FindWindow('memphis', 'memphis'), 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null

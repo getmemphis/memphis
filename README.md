@@ -4,7 +4,7 @@ a tiny shell for windows, made for the pc that only exists to play that one game
 
 the plan: tiling windows, workspaces, a launcher and a little bar, all from the keyboard and with barely any memory. no desktop icons, no widgets, no news you didn't ask for.
 
-**it's early!** right now memphis tiles your windows next to the normal windows desktop, finds and opens your stuff, and keeps itself up to date. if you're brave it can already replace the desktop altogether. the bar comes later.
+**it's early!** right now memphis tiles your windows next to the normal windows desktop, finds and opens your stuff, and keeps itself up to date. if you're brave it can already replace the desktop altogether, with its own little bar at the bottom.
 
 it's been tested in a virtual machine so far, so real games and a second monitor are still uncharted. if something acts up there, [tell us](https://github.com/getmemphis/memphis/issues)!
 
@@ -27,6 +27,7 @@ dialogs and tiny windows float on top. fullscreen games are left alone, and so a
 | `alt` + `f` | fullscreen, and back |
 | `alt` + `v` | float, and back |
 | `alt` + `d` | open the launcher |
+| `alt` + `b` | go to the bar |
 | `alt` + `t` | open a terminal |
 | `alt` + `q` | close the window |
 | `alt` + `shift` + `e` | quit memphis and get all your windows back |
@@ -58,11 +59,27 @@ did you already change your config before 0.3.0? then memphis won't touch it, so
 Mod+D { open-launcher; }
 ```
 
+## the bar
+
+it sits at the bottom of every monitor and shows your workspaces, your open apps, the network, the volume, your battery if you have one, and the time. it hides when a game goes fullscreen.
+
+click an app to go to it, click again for its next window, middle click to close it. scroll over the icons on the right to change the volume.
+
+no mouse? `alt` + `b`, then the arrow keys. `enter` opens, `delete` closes a window, `esc` goes back.
+
+you get it when memphis replaces the windows desktop. to have it next to the normal taskbar too, or never:
+
+```kdl
+bar {
+	show "on" // or "off"
+}
+```
+
 ## instead of the windows desktop
 
 memphis runs next to the normal desktop until you say otherwise. to sign in straight into memphis, open the launcher and type `:use`. no taskbar, no start menu, and no admin rights needed. it only changes your own account.
 
-there's no clock, volume, wifi or tray in memphis yet, so maybe wait for those if you'd miss them.
+there's no tray yet, and no way to pick a wifi network or pair bluetooth things, so maybe wait for those if you'd miss them.
 
 - apps that start with windows still do, minus the ones you switched off in task manager. what didn't start is in `autostart.log`
 - if memphis crashes it comes right back, with your windows where they were. if it keeps crashing, the windows desktop opens instead and your game keeps running
@@ -102,7 +119,7 @@ tools/e2e.sh            # real updates, under wine
 tools/package.sh dist/x # the exes and the zip
 ```
 
-`tools/vm` has checks for tiling, shortcuts, the launcher and running as the shell that need a real windows.
+`tools/vm` has checks for tiling, shortcuts, the launcher, the bar and running as the shell that need a real windows.
 
 ## say hi
 
