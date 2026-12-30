@@ -255,6 +255,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "memphis-wallpaper"
+version = "0.4.0"
+dependencies = [
+ "memphis-core",
+ "memphis-ui",
+ "windows",
+]
+
+[[package]]
 name = "memphis-win"
 version = "0.4.0"
 dependencies = [

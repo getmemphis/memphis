@@ -20,7 +20,7 @@ use crate::windows;
 pub struct Helper {
 	exe: &'static str,
 	/// After the arguments every helper gets.
-	argument: Option<&'static str>,
+	argument: Option<String>,
 	/// Our own window.
 	owner: HWND,
 	wanted: bool,
@@ -35,16 +35,21 @@ struct Running {
 }
 
 impl Helper {
-	pub fn new(exe: &'static str, argument: Option<&'static str>, owner: HWND) -> Self {
+	pub fn new(exe: &'static str, argument: Option<&str>, owner: HWND) -> Self {
 		Self {
 			exe,
-			argument,
+			argument: argument.map(Into::into),
 			owner,
 			wanted: false,
 			running: None,
 			crashes: CrashCounter::new(),
 			since: Instant::now(),
 		}
+	}
+
+	/// For the next start.
+	pub fn set_argument(&mut self, argument: String) {
+		self.argument = Some(argument);
 	}
 
 	/// Starts or ends it.
@@ -71,7 +76,7 @@ impl Helper {
 		command
 			.arg(process::id().to_string())
 			.arg((self.owner as isize).to_string())
-			.args(self.argument);
+			.args(&self.argument);
 		if let Some(home) = env::var_os("USERPROFILE") {
 			// Not memphis' own folder, that would keep updates from replacing it.
 			command.current_dir(home);

@@ -10,6 +10,7 @@ mod hotkeys;
 mod launcher;
 mod manager;
 mod shell;
+mod wallpaper;
 mod watch;
 mod windows;
 
@@ -32,6 +33,7 @@ use config_file::ConfigFile;
 use hotkeys::Hotkeys;
 use launcher::Launcher;
 use manager::Manager;
+use wallpaper::Wallpaper;
 use watch::Watch;
 
 /// Checks whether windows ended up where they should.
@@ -55,6 +57,7 @@ struct App {
 	hotkeys: Option<Hotkeys>,
 	launcher: Launcher,
 	bar: Bar,
+	wallpaper: Wallpaper,
 	file: ConfigFile,
 	watch: Option<Watch>,
 	failed_reads: u32,
@@ -128,6 +131,7 @@ unsafe fn run(args: &Args) -> bool {
 			hotkeys: None,
 			launcher: Launcher::new(window),
 			bar: Bar::new(window, args.shell),
+			wallpaper: Wallpaper::new(window, args.shell),
 			file: ConfigFile::open(),
 			watch: Watch::new(args),
 			failed_reads: 0,
@@ -169,16 +173,17 @@ unsafe fn message_loop(window: HWND) {
 				TranslateMessage(&message);
 				DispatchMessageW(&message);
 			}
-			let (changed, launcher, bar, watched) = APP.with_borrow(|app| {
+			let (changed, launcher, bar, wallpaper, watched) = APP.with_borrow(|app| {
 				let app = app.as_ref();
 				(
 					app.and_then(|a| a.file.changed_event()),
 					app.and_then(|a| a.launcher.process()),
 					app.and_then(|a| a.bar.process()),
+					app.and_then(|a| a.wallpaper.process()),
 					app.and_then(|a| a.watch.as_ref()?.process()),
 				)
 			});
-			let handles: Vec<_> = [changed, launcher, bar, watched]
+			let handles: Vec<_> = [changed, launcher, bar, wallpaper, watched]
 				.into_iter()
 				.flatten()
 				.collect();
@@ -200,6 +205,12 @@ unsafe fn message_loop(window: HWND) {
 				with_app(window, |app| {
 					app.bar.ended();
 					app.manager.refresh_system();
+				});
+			} else if signaled.is_some() && signaled == wallpaper {
+				APP.with_borrow_mut(|app| {
+					if let Some(app) = app {
+						app.wallpaper.ended();
+					}
 				});
 			} else if signaled.is_some() && signaled == watched {
 				let after = APP.with_borrow_mut(|app| Some(app.as_mut()?.watch.as_mut()?.ended()));
@@ -260,6 +271,7 @@ impl App {
 		let bar = self.manager.shows_bar(self.bar.as_shell());
 		self.launcher.configure(self.manager.binds(), bar);
 		self.bar.configure(bar);
+		self.wallpaper.configure(self.manager.wallpaper());
 		self.manager.refresh_system();
 		if !taken.is_empty() {
 			shell::tell(format!(
@@ -382,6 +394,7 @@ unsafe extern "system" fn on_message(
 		WM_READY => with_app(window, |app| {
 			app.launcher.ready(wparam as HWND);
 			app.bar.ready(wparam as HWND);
+			app.wallpaper.ready(wparam as HWND);
 		}),
 		WM_COPYDATA => {
 			// SAFETY: straight from the message.

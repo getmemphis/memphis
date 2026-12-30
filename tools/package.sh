@@ -22,7 +22,7 @@ cargo build --quiet --locked --release --workspace --exclude memphis-setup --tar
 app=$out/app
 mkdir -p "$app/versions/$version"
 cp "target/$target/release/memphis.exe" "$app/"
-cp "target/$target/release/"memphis-{wm,launcher,bar,quick,update}.exe "$app/versions/$version/"
+cp "target/$target/release/"memphis-{wm,launcher,bar,quick,wallpaper,update}.exe "$app/versions/$version/"
 printf '%s' "$version" >"$app/current"
 
 cp "$app/memphis.exe" "$app/versions/$version/"*.exe "$out/"
@@ -37,7 +37,7 @@ cp "target/$target/release/memphis-setup.exe" "$out/"
 	echo "memphis-manifest 1"
 	echo "version $version"
 	echo "min-stub $min_stub"
-	for name in memphis-wm.exe memphis-launcher.exe memphis-bar.exe memphis-quick.exe memphis-update.exe; do
+	for name in memphis-wm.exe memphis-launcher.exe memphis-bar.exe memphis-quick.exe memphis-wallpaper.exe memphis-update.exe; do
 		hash=$(sha256sum <"$out/$name")
 		echo "file ${hash%% *} $(stat -c %s "$out/$name") $name"
 	done

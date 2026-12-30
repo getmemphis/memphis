@@ -108,6 +108,7 @@ stop
 [[ -s $app/versions/0.2.0/memphis-launcher.exe ]] || fail "the launcher is missing"
 [[ -s $app/versions/0.2.0/memphis-bar.exe ]] || fail "the bar is missing"
 [[ -s $app/versions/0.2.0/memphis-quick.exe ]] || fail "quick settings are missing"
+[[ -s $app/versions/0.2.0/memphis-wallpaper.exe ]] || fail "the wallpaper is missing"
 echo "ok: updates on the next start"
 
 launcher=$app/versions/0.2.0/memphis-launcher.exe

@@ -43,13 +43,13 @@ function Work-Is($want) { Until "work area is $([M]::Work()), not $want" { [M]::
 function Title-Is($want) { Until "$([U]::Title()) is in front, not $want" { [U]::Title() -eq $want } 20 }
 
 Remove-Item $config -EA 0
-Stop-Process -Name memphis-wm, memphis-bar, memphis-quick, memphis-launcher, testwin -Force -EA 0
+Stop-Process -Name memphis-wm, memphis-bar, memphis-quick, memphis-launcher, memphis-wallpaper, testwin -Force -EA 0
 taskkill /f /im explorer.exe 2>&1 | Out-Null; Start-Sleep 1
 $wmp = Start-Process $Wm '--shell' -PassThru; $null = $wmp.Handle
 # Windows can hold programs it has never seen for a while.
 Until 'no bar' { [U]::IsWindowVisible((Bar)) } 200
 
 function End-Shell {
-	Stop-Process -Name memphis-wm, memphis-bar, memphis-quick, memphis-launcher -Force -EA 0
+	Stop-Process -Name memphis-wm, memphis-bar, memphis-quick, memphis-launcher, memphis-wallpaper -Force -EA 0
 	if (-not (Get-Process explorer -EA 0)) { Start-Process explorer.exe }
 }

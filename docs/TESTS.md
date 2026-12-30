@@ -26,6 +26,7 @@ before you start: keep a second way in (another account, or a usb stick with win
 - [ ] two monitors with different scaling: the bar, quick settings and setup are sharp and the right size
 - [ ] unplugging a monitor and plugging it back in
 - [ ] a high refresh rate screen, and hdr
+- [ ] the wallpaper on every monitor, also after plugging one in or turning a screen sideways
 
 ## sound
 

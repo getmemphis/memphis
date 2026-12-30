@@ -7,13 +7,14 @@ use sha2::{Digest, Sha256};
 use crate::{
 	desktop::{Action, WORKSPACES},
 	strip::{Side, Width},
+	wallpaper::{OURS, Wallpaper},
 };
 
 /// Written when there is no config yet, and used for whatever one leaves out.
 pub const DEFAULT: &str = include_str!("default.kdl");
 
-/// SHA-256 of the defaults of 0.2.0, 0.3.0 and 0.4.0.
-const OLD_DEFAULTS: [[u8; 32]; 3] = [
+/// SHA-256 of the defaults of 0.2.0, 0.3.0, 0.4.0 and a 0.5.0 without wallpaper.
+const OLD_DEFAULTS: [[u8; 32]; 4] = [
 	[
 		0x29, 0x88, 0xea, 0xb1, 0x6b, 0x3f, 0xe1, 0xc6, 0x45, 0x7b, 0x05, 0x21, 0x06, 0xa5, 0xef,
 		0x95, 0x96, 0x0f, 0xa6, 0xbc, 0x82, 0xd7, 0xac, 0x6b, 0x6d, 0x63, 0x3a, 0x4b, 0x36, 0x84,
@@ -28,6 +29,11 @@ const OLD_DEFAULTS: [[u8; 32]; 3] = [
 		0xa2, 0x11, 0x21, 0xdf, 0x5b, 0x1e, 0x41, 0x08, 0xb1, 0xdb, 0x40, 0x89, 0x57, 0xc2, 0x6e,
 		0x38, 0x21, 0x8d, 0x4a, 0xc2, 0x8f, 0x37, 0xbd, 0x2a, 0x44, 0x6d, 0xe3, 0x7a, 0x9f, 0x9b,
 		0xa8, 0x4b,
+	],
+	[
+		0xc8, 0x15, 0x68, 0xec, 0xb5, 0x45, 0xea, 0x98, 0x98, 0x93, 0xbf, 0xd4, 0x89, 0x13, 0x43,
+		0x73, 0x22, 0xe4, 0x7e, 0x36, 0x94, 0x4c, 0x6a, 0x04, 0xa7, 0xf9, 0xa1, 0x51, 0x03, 0xed,
+		0x19, 0xe1,
 	],
 ];
 
@@ -67,6 +73,7 @@ pub struct Config {
 	pub binds: Vec<Bind>,
 	pub launcher: LauncherConfig,
 	pub bar: ShowBar,
+	pub wallpaper: Wallpaper,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -177,6 +184,7 @@ fn read(doc: &KdlDocument) -> Parsed<Config> {
 			folders: Vec::new(),
 		},
 		bar: ShowBar::default(),
+		wallpaper: Wallpaper::default(),
 	};
 	let mut mod_key = "Alt";
 	let mut binds = None;
@@ -198,6 +206,21 @@ fn read(doc: &KdlDocument) -> Parsed<Config> {
 			"float" => read_float(node, &mut config)?,
 			"launcher" => read_launcher(node, &mut config.launcher)?,
 			"bar" => read_bar(node, &mut config.bar)?,
+			"wallpaper" => {
+				let text = one_string(node)?;
+				config.wallpaper = match Wallpaper::parse(text) {
+					Some(wallpaper) => wallpaper,
+					None => {
+						let names = OURS.join(", ");
+						return mistake(
+							node,
+							format!(
+								"wallpaper must be \"windows\", the whole path of a picture, or one of these: {names}"
+							),
+						);
+					}
+				};
+			}
 			"binds" => binds = Some(node),
 			_ => return mistake(node, format!("there is no setting called \"{name}\"")),
 		}
@@ -597,11 +620,24 @@ mod tests {
 	}
 
 	#[test]
+	fn wallpapers() {
+		for text in ["", DEFAULT] {
+			assert_eq!(parse(text).wallpaper, Wallpaper::Ours("arches"));
+		}
+		let path = parse("wallpaper \"C:\\\\me\\\\cat.jpg\"").wallpaper;
+		assert_eq!(path, Wallpaper::File("C:\\me\\cat.jpg".into()));
+		let error = Config::parse("\nwallpaper \"cats\"").unwrap_err();
+		assert_eq!(error.line, 2);
+		assert!(error.message.contains("arches, echo"));
+	}
+
+	#[test]
 	fn only_an_untouched_old_default_is_upgraded() {
 		for old in [
 			include_str!("testdata/default-0.2.0.kdl"),
 			include_str!("testdata/default-0.3.0.kdl"),
 			include_str!("testdata/default-0.4.0.kdl"),
+			include_str!("testdata/default-0.5.0-dev.kdl"),
 		] {
 			assert_eq!(upgraded(old), Some(DEFAULT));
 			assert_eq!(upgraded(&old.replace("gaps 10", "gaps 11")), None);

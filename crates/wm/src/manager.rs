@@ -12,6 +12,7 @@ use memphis_core::{
 	desktop::{Action, Desktop, Placement, Request},
 	geometry::{Rect, WindowId},
 	parking::Monitor,
+	wallpaper::Wallpaper,
 };
 use windows_sys::Win32::Foundation::{COLORREF, HWND};
 
@@ -247,6 +248,10 @@ impl Manager {
 
 	pub fn shows_bar(&self, as_shell: bool) -> bool {
 		self.config.bar.is_shown(as_shell)
+	}
+
+	pub fn wallpaper(&self) -> &Wallpaper {
+		&self.config.wallpaper
 	}
 
 	pub fn binds(&self) -> &[Bind] {

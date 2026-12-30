@@ -60,7 +60,7 @@ Check 'nothing changes before install' { Clean; To-Options; Push Cancel; Setup-C
 Check 'installs next to windows' {
 	Clean
 	Install
-	Truly 'no files' ((Test-Path "$home0\memphis.exe") -and (Get-ChildItem "$home0\versions\*\memphis-*.exe").Count -eq 5)
+	Truly 'no files' ((Test-Path "$home0\memphis.exe") -and (Get-ChildItem "$home0\versions\*\memphis-*.exe").Count -eq 6)
 	Truly 'other files' (@(Get-ChildItem $home0 | % Name) -join ' ' -eq 'versions current memphis.exe uninstall.exe')
 	Truly "runs $(Value $run memphis)" ((Value $run memphis) -eq "`"$home0\memphis.exe`"")
 	Truly 'it is the shell' (-not (Value $logon Shell)); Truly 'no shortcut' (Test-Path $link)

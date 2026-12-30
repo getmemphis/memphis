@@ -34,6 +34,9 @@ const IGNORED_CLASSES: [&str; 9] = [
 	"tooltips_class32",
 ];
 
+/// Class and title of the windows of memphis-wallpaper.exe.
+const WALLPAPER: &str = "memphis-wallpaper";
+
 /// A window memphis wants to manage.
 pub struct Found {
 	pub info: WindowInfo,
@@ -225,7 +228,7 @@ pub fn describe(window: HWND) -> Option<Found> {
 		return None;
 	}
 	// SAFETY: both write at most the length they are given.
-	let class = text(|b| unsafe { GetClassNameW(window, b.as_mut_ptr(), b.len() as i32) });
+	let class = class_name(window);
 	let title = text(|b| unsafe { InternalGetWindowText(window, b.as_mut_ptr(), b.len() as i32) });
 	let bare = !has_title_bar && !resizable && title.is_empty();
 	if bare || IGNORED_CLASSES.contains(&class.as_str()) {
@@ -348,9 +351,26 @@ pub fn foreground() -> HWND {
 	unsafe { GetForegroundWindow() }
 }
 
+fn class_name(window: HWND) -> String {
+	// SAFETY: writes no more than the length it gets.
+	text(|b| unsafe { GetClassNameW(window, b.as_mut_ptr(), b.len() as i32) })
+}
+
 pub fn is_desktop(window: HWND) -> bool {
-	// SAFETY: takes nothing.
-	window.is_null() || window == unsafe { GetShellWindow() }
+	window.is_null() || window == desktop() || class_name(window) == WALLPAPER
+}
+
+/// Explorer's, or our wallpaper without explorer. Can be null.
+fn desktop() -> HWND {
+	// SAFETY: takes nothing, and a class name that ends with a zero.
+	unsafe {
+		let shell = GetShellWindow();
+		if !shell.is_null() {
+			return shell;
+		}
+		let class = wide(WALLPAPER);
+		FindWindowW(class.as_ptr(), class.as_ptr())
+	}
 }
 
 /// Gives a window the keyboard, or the desktop if there is none.
@@ -358,7 +378,7 @@ pub fn focus(window: Option<HWND>) {
 	// SAFETY: these accept any handle; `nothing` is a valid mouse input that
 	// moves by zero pixels.
 	unsafe {
-		let window = window.unwrap_or(GetShellWindow());
+		let window = window.unwrap_or(desktop());
 		if window.is_null() || GetForegroundWindow() == window {
 			return;
 		}

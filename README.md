@@ -112,6 +112,28 @@ bar {
 }
 ```
 
+## <img src="assets/icons/tile/wallpaper.svg" width="30" align="top" alt=""> wallpapers
+
+when memphis replaces the windows desktop, it brings its own wallpapers. there are nine:
+
+<p align="center">
+  <img src="assets/wallpapers/memphis-afterhours.png" width="32%" alt="afterhours" title="afterhours">
+  <img src="assets/wallpapers/memphis-arcade.png" width="32%" alt="arcade" title="arcade">
+  <img src="assets/wallpapers/memphis-arches.png" width="32%" alt="arches" title="arches">
+  <img src="assets/wallpapers/memphis-echo.png" width="32%" alt="echo" title="echo">
+  <img src="assets/wallpapers/memphis-gallery.png" width="32%" alt="gallery" title="gallery">
+  <img src="assets/wallpapers/memphis-quarters.png" width="32%" alt="quarters" title="quarters">
+  <img src="assets/wallpapers/memphis-skyline.png" width="32%" alt="skyline" title="skyline">
+  <img src="assets/wallpapers/memphis-terrazzo.png" width="32%" alt="terrazzo" title="terrazzo">
+  <img src="assets/wallpapers/memphis-tiles.png" width="32%" alt="tiles" title="tiles">
+</p>
+
+from the top left: afterhours, arcade, arches, echo, gallery, quarters, skyline, terrazzo and tiles. pick one, or use your own picture:
+
+```kdl
+wallpaper "skyline" // or "C:\\Users\\me\\cat.jpg", or "windows" for the one picked in windows
+```
+
 ## <img src="assets/icons/tile/desktop.svg" width="30" align="top" alt=""> instead of the windows desktop
 
 memphis runs next to the normal desktop until you say otherwise. to sign in straight into memphis, open the launcher and type `:use`. no taskbar, no start menu, and no admin rights needed. it only changes your own account.
@@ -193,7 +215,7 @@ tools/e2e.sh            # real updates, under wine
 tools/package.sh dist/x # the exes, setup and the zip
 ```
 
-`tools/vm` has checks for tiling, shortcuts, the launcher, the bar, quick settings, setup and running as the shell that need a real windows.
+`tools/vm` has checks for tiling, shortcuts, the launcher, the bar, quick settings, the wallpaper, setup and running as the shell that need a real windows.
 
 <a id="hi"></a>
 

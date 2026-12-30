@@ -37,6 +37,12 @@ bar {
 	show "auto"
 }
 
+// Behind everything, when memphis replaces the Windows desktop: "afterhours",
+// "arcade", "arches", "echo", "gallery", "quarters", "skyline", "terrazzo" or
+// "tiles", the path of a picture like "C:\\Users\\me\\cat.jpg", or "windows"
+// for the one picked in Windows.
+wallpaper "arches"
+
 // One action per shortcut. Combine Mod, Ctrl, Shift, Alt and Win with a letter,
 // digit, F1 to F12, or Left, Right, Up, Down, Home, End, PageUp, PageDown,
 // Space, Tab, Enter, Escape, Backspace, Insert, Delete, Minus, Equal, Comma,
