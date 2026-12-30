@@ -169,7 +169,7 @@ fn install_cursors(folder: &Path, dark: bool, files: &[(&str, &[u8])]) -> io::Re
 		Root::User,
 		system::APPS,
 		"CursorBeforeSchemeSource",
-		&scheme_source.map_or_else(|| Value::Text(String::new()), |value| value),
+		&scheme_source.unwrap_or_else(|| Value::Text(String::new())),
 	)?;
 	for (windows_name, path) in paths {
 		let backup_name = format!("CursorBefore{windows_name}");
@@ -178,7 +178,7 @@ fn install_cursors(folder: &Path, dark: bool, files: &[(&str, &[u8])]) -> io::Re
 			Root::User,
 			system::APPS,
 			&backup_name,
-			&old.map_or_else(|| Value::Text(String::new()), |value| value),
+			&old.unwrap_or_else(|| Value::Text(String::new())),
 		)?;
 		registry::write(Root::User, CURSOR_KEY, windows_name, &Value::Text(path))?;
 	}
