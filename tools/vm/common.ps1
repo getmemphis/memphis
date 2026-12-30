@@ -90,7 +90,7 @@ function Close-All {
 }
 
 $screen = [Windows.Forms.Screen]::PrimaryScreen
-$dpi = [U]::GetDpiForWindow((Get-Process explorer | ? { $_.MainWindowHandle -ne 0 } | select -First 1).MainWindowHandle)
+$dpi = Get-Process explorer -EA 0 | ? { $_.MainWindowHandle -ne 0 } | select -First 1 | % { [U]::GetDpiForWindow($_.MainWindowHandle) }
 if (-not $dpi) { $dpi = [Drawing.Graphics]::FromHwnd([IntPtr]::Zero).DpiX }
 $g = [math]::Truncate(10 * $dpi / 96)
 $W = $screen.WorkingArea.Width; $H = $screen.WorkingArea.Height; $SH = $screen.Bounds.Height
