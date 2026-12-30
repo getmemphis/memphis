@@ -18,7 +18,10 @@ use memphis_core::{
 	bar::{Command, State},
 	quick::{AWAKE, OPENED},
 };
-use memphis_ui::{Panel, access};
+use memphis_ui::{
+	Panel, access,
+	power_events::{self, BATTERY, BRIGHTNESS, PowerEvents},
+};
 use windows::{
 	Win32::{
 		Foundation::*,
@@ -95,8 +98,11 @@ fn run(wm: Wm, as_shell: bool) -> Result<()> {
 		let window = control.window();
 		APP.set(Some(App::new(wm, window, as_shell)));
 		with_app(|app| app.tick());
+		// Only now: the first event says how bright it is, and mustn't get lost.
+		let power = PowerEvents::new(window, &[BATTERY[0], BATTERY[1], BRIGHTNESS]);
 		PostMessageW(Some(wm.window), READY, WPARAM(window.0 as usize), LPARAM(0))?;
 		wait_for(parent);
+		drop(power);
 		// Before main ends: afterwards Windows takes away the libraries that
 		// are needed for this.
 		if let Some(app) = APP.take() {
@@ -220,6 +226,12 @@ unsafe extern "system" fn on_message(
 		}
 		STATUS | WM_POWERBROADCAST => {
 			with_app(|app| app.status_changed());
+			if message == WM_POWERBROADCAST {
+				// SAFETY: straight from the message.
+				if let Some(percent) = unsafe { power_events::brightness(wparam, lparam) } {
+					with_app(|app| app.brightness_changed(percent));
+				}
+			}
 		}
 		WM_TIMER if wparam.0 == CLOCK_TIMER => {
 			with_app(|app| app.tick());

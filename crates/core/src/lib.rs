@@ -17,6 +17,7 @@ pub mod setup;
 pub mod shell;
 pub mod state;
 pub mod strip;
+pub mod sunrise;
 pub mod svg;
 pub mod theme;
 pub mod update;

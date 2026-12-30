@@ -6,6 +6,7 @@ mod ask;
 mod canvas;
 mod icon;
 pub mod power;
+pub mod power_events;
 pub mod preview;
 mod settings;
 pub mod sound;

@@ -1,4 +1,7 @@
-use std::collections::HashMap;
+use std::{
+	collections::HashMap,
+	time::{Duration, Instant},
+};
 
 use memphis_core::{
 	bar::{self, App as Group, Command, HEIGHT, MARGIN, Place, Screen, State, Status, Tab, Target},
@@ -15,7 +18,8 @@ use crate::{
 	clock::{self, Clock},
 	draw::{AppView, View},
 	icons::{Icons, program},
-	on_bar_message, popup,
+	on_bar_message,
+	popup::{self, Level},
 	quick::Quick,
 	status::Watcher,
 };
@@ -23,7 +27,9 @@ use crate::{
 /// How long the fonts stay loaded after the last change.
 const REST_AFTER_MS: u32 = 3000;
 
-/// How long the volume popup stays after the last change.
+/// Brightness that changes this soon after the charger isn't from a key.
+const CHARGER: Duration = Duration::from_secs(1);
+/// How long a popup stays after the last change.
 const POPUP_MS: u32 = 1500;
 
 /// Explorer usually takes care of these.
@@ -50,6 +56,9 @@ pub struct App {
 	scrolled: f32,
 	/// Shows the volume. Made when it is first needed.
 	popup: Option<Panel>,
+	/// Once Windows said it.
+	brightness: Option<u8>,
+	charger_changed: Option<Instant>,
 	quick: Quick,
 }
 
@@ -143,6 +152,8 @@ impl App {
 			clock: clock::now(),
 			scrolled: 0.0,
 			popup: None,
+			brightness: None,
+			charger_changed: None,
 			quick: Quick::default(),
 		}
 	}
@@ -508,20 +519,34 @@ impl App {
 		self.show_volume();
 	}
 
-	/// On the monitor in use, unless a fullscreen program covers it.
 	fn show_volume(&mut self) {
 		self.status_changed();
-		let (Some(volume), Some(screen)) = (
-			self.status.volume,
-			self.state.screens.iter().find(|s| s.focused),
-		) else {
+		if let Some(volume) = self.status.volume {
+			let output = self.watcher.sound.output_name();
+			self.show_popup(&Level::Volume(volume, &output));
+		}
+	}
+
+	/// The keys for this work without us, but only explorer would show it.
+	pub fn brightness_changed(&mut self, percent: u8) {
+		let before = self.brightness.replace(percent);
+		// The charger can change it too, and quick settings show it themselves.
+		let own = self.charger_changed.is_some_and(|t| t.elapsed() < CHARGER);
+		if self.as_shell && before.is_some_and(|b| b != percent) && !own && !self.quick.is_open() {
+			self.show_popup(&Level::Brightness(percent));
+		}
+	}
+
+	/// On the monitor in use, unless a fullscreen program covers it.
+	fn show_popup(&mut self, level: &Level) {
+		let Some(screen) = self.state.screens.iter().find(|s| s.focused) else {
 			return;
 		};
 		let Some(bar) = self.bars.get(&screen.id).filter(|b| b.panel.is_shown()) else {
 			return;
 		};
 		if self.popup.is_none() {
-			self.popup = quiet_panel("memphis-popup", "Volume");
+			self.popup = quiet_panel("memphis-popup", "Volume and brightness");
 		}
 		let Some(panel) = &mut self.popup else {
 			return;
@@ -531,15 +556,10 @@ impl App {
 			screen.bounds.x + (screen.bounds.w - width) / 2,
 			bar.top - ((popup::SIZE.h + popup::GAP) * bar.scale) as i32,
 		);
-		let output = self.watcher.sound.output_name();
 		let _ = panel.show_at(place, popup::SIZE, bar.scale, |canvas| {
-			popup::draw(canvas, &theme(), volume, &output);
+			popup::draw(canvas, &theme(), level);
 		});
-		let text = match volume.muted {
-			true => "Muted".into(),
-			false => format!("Volume {}%", volume.percent),
-		};
-		access::announce(bar.panel.window(), &text);
+		access::announce(bar.panel.window(), &level.text());
 		// SAFETY: a timer on our own window. Setting it again starts it over.
 		unsafe { SetTimer(Some(self.window), POPUP_TIMER, POPUP_MS, None) };
 	}
@@ -568,6 +588,10 @@ impl App {
 	pub fn status_changed(&mut self) {
 		let status = self.watcher.read();
 		if status != self.status {
+			let charging = |s: &Status| s.battery.map(|b| b.charging);
+			if charging(&status) != charging(&self.status) {
+				self.charger_changed = Some(Instant::now());
+			}
 			self.status = status;
 			self.draw_all();
 		}
@@ -587,6 +611,8 @@ impl App {
 			self.clock = now;
 			self.draw_all();
 		}
+		// Some batteries don't say when they change.
+		self.status_changed();
 	}
 
 	pub fn close(self) {

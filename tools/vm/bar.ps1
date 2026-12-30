@@ -73,7 +73,7 @@ Check 'screen readers can use it' {
 	$two.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 500; Offscreen 'one'
 	[M]::Click((Tab-At 1), $row)
 }
-function Popup-Is($shown) { Until "popup is not $(if ($shown) { 'shown' } else { 'hidden' })" { [U]::IsWindowVisible([U]::FindWindow('memphis-popup', 'Volume')) -eq $shown } }
+function Popup-Is($shown) { Until "popup is not $(if ($shown) { 'shown' } else { 'hidden' })" { [U]::IsWindowVisible([U]::FindWindow('memphis-popup', 'Volume and brightness')) -eq $shown } }
 Check 'volume keys' {
 	Open one | Out-Null; $before = [M]::Volume()
 	[U]::Press(0xae); [U]::Press(0xae); Popup-Is $true; Title-Is 'one'

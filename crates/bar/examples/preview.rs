@@ -19,6 +19,7 @@ use memphis_ui::{
 use windows::core::Result;
 
 use draw::{AppView, View};
+use popup::Level;
 
 /// The bar of a monitor that is 1280 wide.
 const WIDTH: f32 = 1256.0;
@@ -125,10 +126,19 @@ fn main() -> Result<()> {
 	let volume = |percent, muted| {
 		move |look: &Look| {
 			preview::draw(look, popup::SIZE, |canvas| {
-				popup::draw(canvas, &look.theme, Volume { percent, muted }, "Headphones");
+				let level = Level::Volume(Volume { percent, muted }, "Headphones");
+				popup::draw(canvas, &look.theme, &level);
 			})
 		}
 	};
+	let brightness = |percent| {
+		move |look: &Look| {
+			preview::draw(look, popup::SIZE, |canvas| {
+				popup::draw(canvas, &look.theme, &Level::Brightness(percent));
+			})
+		}
+	};
+	let (low, high, top) = (brightness(0), brightness(80), brightness(100));
 	let (some, all, none) = (volume(64, false), volume(100, false), volume(64, true));
 	let draws: Vec<_> = scenes
 		.iter()
@@ -139,6 +149,9 @@ fn main() -> Result<()> {
 		("volume", &some as _),
 		("volume-full", &all as _),
 		("volume-muted", &none as _),
+		("brightness", &high as _),
+		("brightness-low", &low as _),
+		("brightness-full", &top as _),
 	]);
 	preview::run(&states)
 }

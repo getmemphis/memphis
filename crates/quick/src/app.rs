@@ -9,6 +9,7 @@ use memphis_core::{
 };
 use memphis_ui::{
 	Panel, access,
+	power_events::{BATTERY, BRIGHTNESS, PowerEvents},
 	sound::{Choice, Sound},
 	theme,
 };
@@ -62,6 +63,7 @@ pub struct App {
 	radios: Vec<radios::State>,
 	switch: mpsc::Sender<(Tile, bool)>,
 	brightness: Option<Brightness>,
+	_power: PowerEvents,
 	light: Option<u8>,
 	awake: bool,
 	hover: Option<Target>,
@@ -97,6 +99,7 @@ impl App {
 			switch: radios::watch(window),
 			light: brightness.as_ref().and_then(Brightness::get),
 			brightness,
+			_power: PowerEvents::new(window, &[BATTERY[0], BATTERY[1], BRIGHTNESS]),
 			awake: start.awake,
 			hover: None,
 			focus: None,

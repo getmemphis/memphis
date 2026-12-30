@@ -35,7 +35,8 @@ unsafe extern "system" fn network_changed(
 }
 
 impl Watcher {
-	/// Posts `STATUS` to the window when `read` has something new.
+	/// Posts `STATUS` to the window when `read` has something new. The
+	/// battery comes as WM_POWERBROADCAST instead.
 	pub fn new(window: HWND) -> Self {
 		let mut network = HANDLE::default();
 		// SAFETY: the callback only posts a message, and gets no pointer but
