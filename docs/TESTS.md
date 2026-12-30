@@ -1,0 +1,50 @@
+# things to try on a real pc
+
+the virtual machine has one screen, one speaker, wired internet and no graphics card, so these still need a real pc. tick what works, and write down what doesn't right below it.
+
+before you start: keep a second way in (another account, or a usb stick with windows on it) and pick "run it next to windows" first.
+
+## installing
+
+- [ ] a downloaded `memphis-setup.exe` opens, and what smartscreen says about it
+- [ ] the restore point shows up in windows' own list (search for "create a restore point", then system restore)
+- [ ] going back to that restore point works, and memphis is gone or still uninstalls after
+- [ ] uninstalling from windows' settings leaves nothing behind
+
+## games
+
+- [ ] a fullscreen game starts, stays fullscreen and keeps its frame rate
+- [ ] the same for a borderless one
+- [ ] games with anti-cheat start and don't complain
+- [ ] alt+tab out of a game and back
+- [ ] the bar and popups stay out of the way while playing
+
+## screens
+
+- [ ] two monitors: workspaces on each, moving windows between them, nothing peeking over the edge
+- [ ] two monitors with different scaling: the bar, quick settings and setup are sharp and the right size
+- [ ] unplugging a monitor and plugging it back in
+- [ ] a high refresh rate screen, and hdr
+
+## sound
+
+- [ ] switching between speakers and headphones in quick settings
+- [ ] volume keys and their popup with a real keyboard or headset
+- [ ] play, pause and skip keys with memphis as the shell
+
+## laptop things
+
+- [ ] battery in the bar: charging, on battery, nearly empty
+- [ ] brightness in quick settings
+- [ ] sleep and waking up, also by closing the lid
+
+## wifi and bluetooth
+
+- [ ] the switches in quick settings turn them on and off, and what they show in flight mode
+- [ ] the bar shows the right signal, and when there is no connection
+
+## memphis as the shell
+
+- [ ] a week of normal use, with restarts and windows updates
+- [ ] autostart apps like steam and discord open
+- [ ] store apps open from the launcher
