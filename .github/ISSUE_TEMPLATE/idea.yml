@@ -1,0 +1,17 @@
+name: an idea
+description: something memphis should do, or do better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: what would you like?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: what would it help you with?
+      description: how do you get by without it right now?
+    validations:
+      required: true
