@@ -4,7 +4,7 @@ a tiny shell for windows, made for the pc that only exists to play that one game
 
 the plan: tiling windows, workspaces, a launcher and a little bar, all from the keyboard and with barely any memory. no desktop icons, no widgets, no news you didn't ask for.
 
-**it's early!** right now memphis tiles your windows next to the normal windows desktop, finds and opens your stuff, and keeps itself up to date. the bar comes later, and it doesn't replace your shell yet.
+**it's early!** right now memphis tiles your windows next to the normal windows desktop, finds and opens your stuff, and keeps itself up to date. if you're brave it can already replace the desktop altogether. the bar comes later.
 
 it's been tested in a virtual machine so far, so real games and a second monitor are still uncharted. if something acts up there, [tell us](https://github.com/getmemphis/memphis/issues)!
 
@@ -58,6 +58,18 @@ did you already change your config before 0.3.0? then memphis won't touch it, so
 Mod+D { open-launcher; }
 ```
 
+## instead of the windows desktop
+
+memphis runs next to the normal desktop until you say otherwise. to sign in straight into memphis, open the launcher and type `:use`. no taskbar, no start menu, and no admin rights needed. it only changes your own account.
+
+there's no clock, volume, wifi or tray in memphis yet, so maybe wait for those if you'd miss them.
+
+- apps that start with windows still do, minus the ones you switched off in task manager. what didn't start is in `autostart.log`
+- if memphis crashes it comes right back, with your windows where they were. if it keeps crashing, the windows desktop opens instead and your game keeps running
+- `alt` + `shift` + `e` brings the windows desktop back until you sign in again. `:stop` in the launcher does it for good
+
+ever stuck on an empty screen? press `ctrl` + `shift` + `esc`, pick "run new task" and type `explorer.exe`.
+
 ## making it yours
 
 everything above lives in `%APPDATA%\memphis\config.kdl`, with a note next to each setting. shortcuts, gaps, how wide new windows are, and what should float. save the file and it applies right away. if there's a typo, memphis tells you the line and keeps going with what it had.
@@ -70,7 +82,7 @@ everything above lives in `%APPDATA%\memphis\config.kdl`, with a note next to ea
 
 windows may warn you that it doesn't know who made this. that's expected, we don't have a certificate from microsoft's list.
 
-to remove it, quit memphis with `alt` + `shift` + `e` and delete that folder and `%APPDATA%\memphis`. that's all of it.
+to remove it, type `:stop` in the launcher if memphis is your shell. then quit memphis with `alt` + `shift` + `e` and delete that folder and `%APPDATA%\memphis`. that's all of it.
 
 ## updates
 
@@ -88,7 +100,7 @@ tools/e2e.sh            # real updates, under wine
 tools/package.sh dist/x # the exes and the zip
 ```
 
-`tools/vm` has checks for tiling, shortcuts and the launcher that need a real windows.
+`tools/vm` has checks for tiling, shortcuts, the launcher and running as the shell that need a real windows.
 
 ## say hi
 
