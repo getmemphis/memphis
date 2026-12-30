@@ -1,0 +1,256 @@
+//! memphis-bar.exe: workspaces, open windows, status and clock at the bottom
+//! of every monitor. Started by memphis-wm.exe, and ends together with it.
+#![cfg(windows)]
+#![windows_subsystem = "windows"]
+
+mod app;
+mod appbar;
+mod clock;
+mod draw;
+mod icons;
+mod status;
+
+use std::{cell::RefCell, env, process::ExitCode};
+
+use memphis_core::bar::{Command, State};
+use memphis_ui::Panel;
+use windows::{
+	Win32::{
+		Foundation::*,
+		System::{Com::*, DataExchange::COPYDATASTRUCT, Threading::*},
+		UI::{Controls::WM_MOUSELEAVE, HiDpi::*, WindowsAndMessaging::*},
+	},
+	core::Result,
+};
+
+use app::App;
+
+/// Tells memphis-wm.exe that the window in `wparam` listens.
+const READY: u32 = WM_APP + 2;
+/// Some icons were loaded.
+const ICONS: u32 = WM_APP + 3;
+/// Sound or network changed.
+const STATUS: u32 = WM_APP + 4;
+/// From explorer, about the space the bar takes.
+const APPBAR: u32 = WM_APP + 5;
+
+const CLOCK_TIMER: usize = 1;
+const REST_TIMER: usize = 2;
+
+/// Marks our own texts in WM_COPYDATA, in both directions.
+const TEXT: usize = 0x6d62;
+/// The wm only takes a moment, unless something is wrong with it.
+const PATIENCE_MS: u32 = 500;
+
+thread_local! {
+	static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+}
+
+/// memphis-wm.exe.
+#[derive(Clone, Copy)]
+pub struct Wm {
+	process: u32,
+	window: HWND,
+}
+
+fn main() -> ExitCode {
+	// The process it belongs to, and the window of that.
+	let mut args = env::args().skip(1);
+	let process = args.next().and_then(|pid| pid.parse().ok());
+	let window = args.next().and_then(|w| w.parse::<isize>().ok());
+	let (Some(process), Some(window)) = (process, window) else {
+		return ExitCode::FAILURE;
+	};
+	let wm = Wm {
+		process,
+		window: HWND(window as *mut _),
+	};
+	match run(wm, args.any(|a| a == "--shell")) {
+		Ok(()) => ExitCode::SUCCESS,
+		Err(_) => ExitCode::FAILURE,
+	}
+}
+
+fn run(wm: Wm, as_shell: bool) -> Result<()> {
+	// SAFETY: plain Win32 calls on one thread.
+	unsafe {
+		SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)?;
+		CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+		let parent = OpenProcess(PROCESS_SYNCHRONIZE, false, wm.process)?;
+		// Never shown. Everything that isn't about one monitor goes here.
+		let control = Panel::new("memphis-bar-control", "memphis", Some(on_message))?;
+		let window = control.window();
+		APP.set(Some(App::new(wm, window, as_shell)));
+		with_app(|app| app.tick());
+		PostMessageW(Some(wm.window), READY, WPARAM(window.0 as usize), LPARAM(0))?;
+		wait_for(parent);
+		// Before main ends: afterwards Windows takes away the libraries that
+		// are needed for this.
+		if let Some(app) = APP.take() {
+			app.close();
+		}
+		let _ = DestroyWindow(window);
+		CoUninitialize();
+		Ok(())
+	}
+}
+
+/// Handles messages until `parent` or our window is gone.
+unsafe fn wait_for(parent: HANDLE) {
+	// SAFETY: plain Win32 calls on one thread.
+	unsafe {
+		let mut message = MSG::default();
+		loop {
+			while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+				if message.message == WM_QUIT {
+					return;
+				}
+				let _ = TranslateMessage(&message);
+				DispatchMessageW(&message);
+			}
+			let result = MsgWaitForMultipleObjectsEx(
+				Some(&[parent]),
+				INFINITE,
+				QS_ALLINPUT,
+				MWMO_INPUTAVAILABLE,
+			);
+			if result == WAIT_OBJECT_0 {
+				return;
+			}
+		}
+	}
+}
+
+/// None while the app is busy: what Windows says then comes from something the
+/// app is doing itself.
+fn with_app<T>(act: impl FnOnce(&mut App) -> T) -> Option<T> {
+	APP.with(|cell| cell.try_borrow_mut().ok()?.as_mut().map(act))
+}
+
+/// Has to be called without the app in use: the wm answers with a new state
+/// before this returns.
+fn tell_wm(command: Command) {
+	let Some((wm, from)) = with_app(|app| (app.wm(), app.window())) else {
+		return;
+	};
+	let text = command.encode();
+	let data = COPYDATASTRUCT {
+		dwData: TEXT,
+		cbData: text.len() as u32,
+		lpData: text.as_ptr().cast_mut().cast(),
+	};
+	// SAFETY: `data` and the text outlive the call.
+	unsafe {
+		// Only whoever got the click may hand out the keyboard.
+		let _ = AllowSetForegroundWindow(wm.process);
+		SendMessageTimeoutW(
+			wm.window,
+			WM_COPYDATA,
+			WPARAM(from.0 as usize),
+			LPARAM(&raw const data as isize),
+			SMTO_ABORTIFHUNG,
+			PATIENCE_MS,
+			None,
+		);
+	}
+}
+
+/// The state in a WM_COPYDATA, if it is one of ours.
+unsafe fn state(lparam: LPARAM) -> Option<State> {
+	// SAFETY: Windows copied both into our process.
+	unsafe {
+		let data = (lparam.0 as *const COPYDATASTRUCT).as_ref()?;
+		if data.dwData != TEXT {
+			return None;
+		}
+		if data.lpData.is_null() {
+			return Some(State::default());
+		}
+		let bytes = std::slice::from_raw_parts(data.lpData.cast(), data.cbData as usize);
+		State::decode(std::str::from_utf8(bytes).ok()?)
+	}
+}
+
+/// For the window that is never shown.
+unsafe extern "system" fn on_message(
+	window: HWND,
+	message: u32,
+	wparam: WPARAM,
+	lparam: LPARAM,
+) -> LRESULT {
+	match message {
+		WM_COPYDATA => {
+			// SAFETY: straight from the message.
+			let Some(state) = (unsafe { state(lparam) }) else {
+				return LRESULT(0);
+			};
+			let taken = with_app(|app| app.update(wparam.0, state));
+			return LRESULT(taken.unwrap_or(false).into());
+		}
+		ICONS => {
+			with_app(|app| app.icons_arrived());
+		}
+		STATUS | WM_POWERBROADCAST => {
+			with_app(|app| app.status_changed());
+		}
+		WM_TIMER if wparam.0 == CLOCK_TIMER => {
+			with_app(|app| app.tick());
+		}
+		WM_TIMER if wparam.0 == REST_TIMER => {
+			with_app(|app| app.rest());
+		}
+		WM_TIMECHANGE => {
+			with_app(|app| app.tick());
+		}
+		WM_SETTINGCHANGE | WM_THEMECHANGED | WM_SYSCOLORCHANGE => {
+			with_app(|app| app.settings_changed());
+		}
+		// SAFETY: ends the message loop of this thread.
+		WM_DESTROY => unsafe { PostQuitMessage(0) },
+		// SAFETY: passes on what Windows gave us.
+		_ => return unsafe { DefWindowProcW(window, message, wparam, lparam) },
+	}
+	LRESULT(0)
+}
+
+/// For the bars.
+///
+/// # Safety
+/// Only Windows may call this.
+pub unsafe extern "system" fn on_bar_message(
+	window: HWND,
+	message: u32,
+	wparam: WPARAM,
+	lparam: LPARAM,
+) -> LRESULT {
+	let x = lparam.0 as i16 as i32;
+	match message {
+		// Clicks never take the keyboard from a window.
+		WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+		WM_MOUSEMOVE => {
+			with_app(|app| app.mouse_moved(window, x));
+		}
+		WM_MOUSELEAVE => {
+			with_app(|app| app.mouse_left(window));
+		}
+		WM_LBUTTONUP => {
+			if let Some(command) = with_app(|app| app.clicked(window, x)).flatten() {
+				tell_wm(command);
+			}
+		}
+		WM_MBUTTONUP => {
+			if let Some(command) = with_app(|app| app.middle_clicked(window, x)).flatten() {
+				tell_wm(command);
+			}
+		}
+		WM_MOUSEWHEEL => {
+			with_app(|app| app.wheel(window, (wparam.0 >> 16) as i16));
+		}
+		APPBAR => {
+			with_app(|app| app.space_changed());
+		}
+		// SAFETY: passes on what Windows gave us.
+		_ => return unsafe { DefWindowProcW(window, message, wparam, lparam) },
+	}
+	LRESULT(0)
+}

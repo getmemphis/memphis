@@ -69,7 +69,52 @@ pub const DARK: Theme = Theme {
 	plain_icons: false,
 };
 
+/// The bar is dark in light themes too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BarColors {
+	pub back: u32,
+	pub edge: u32,
+	pub text: u32,
+	pub text_muted: u32,
+	/// Workspaces without windows, and marks below apps.
+	pub faint: u32,
+	/// The workspace on screen and the focused app.
+	pub active: u32,
+	pub on_active: u32,
+	/// Behind whatever the mouse is on.
+	pub hover: u32,
+	/// Inside of icons. None for contrast themes.
+	pub icon: Option<u32>,
+}
+
 impl Theme {
+	pub fn bar(&self) -> BarColors {
+		if self.plain_icons {
+			return BarColors {
+				back: self.window,
+				edge: self.text,
+				text: self.text,
+				text_muted: self.text,
+				faint: self.text,
+				active: self.action,
+				on_active: self.on_action,
+				hover: self.window,
+				icon: None,
+			};
+		}
+		BarColors {
+			back: INK,
+			edge: DARK.line,
+			text: DARK.text,
+			text_muted: DARK.text_muted,
+			faint: DARK.outline,
+			active: DARK.focus,
+			on_active: INK,
+			hover: DARK.line,
+			icon: Some(0xff6f9f),
+		}
+	}
+
 	/// From the four colors of a contrast theme.
 	pub fn contrast(back: u32, text: u32, action: u32, on_action: u32) -> Self {
 		Self {

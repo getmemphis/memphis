@@ -12,8 +12,8 @@ use crate::{
 /// Written when there is no config yet, and used for whatever one leaves out.
 pub const DEFAULT: &str = include_str!("default.kdl");
 
-/// SHA-256 of the defaults of 0.2.0, the last ones without the launcher.
-const OLD_DEFAULTS: [[u8; 32]; 2] = [
+/// SHA-256 of the defaults of 0.2.0, 0.3.0 and 0.4.0.
+const OLD_DEFAULTS: [[u8; 32]; 3] = [
 	[
 		0x29, 0x88, 0xea, 0xb1, 0x6b, 0x3f, 0xe1, 0xc6, 0x45, 0x7b, 0x05, 0x21, 0x06, 0xa5, 0xef,
 		0x95, 0x96, 0x0f, 0xa6, 0xbc, 0x82, 0xd7, 0xac, 0x6b, 0x6d, 0x63, 0x3a, 0x4b, 0x36, 0x84,
@@ -23,6 +23,11 @@ const OLD_DEFAULTS: [[u8; 32]; 2] = [
 		0xeb, 0x4a, 0x92, 0xc9, 0x92, 0x8c, 0xaa, 0xa4, 0xe4, 0x40, 0x05, 0x06, 0x10, 0x20, 0xeb,
 		0x0e, 0x94, 0x6e, 0x12, 0x8a, 0xe0, 0x95, 0x5d, 0x18, 0xd0, 0x33, 0x92, 0x10, 0x9f, 0xfd,
 		0x28, 0x92,
+	],
+	[
+		0xa2, 0x11, 0x21, 0xdf, 0x5b, 0x1e, 0x41, 0x08, 0xb1, 0xdb, 0x40, 0x89, 0x57, 0xc2, 0x6e,
+		0x38, 0x21, 0x8d, 0x4a, 0xc2, 0x8f, 0x37, 0xbd, 0x2a, 0x44, 0x6d, 0xe3, 0x7a, 0x9f, 0x9b,
+		0xa8, 0x4b,
 	],
 ];
 
@@ -61,6 +66,22 @@ pub struct Config {
 	pub float_rules: Vec<FloatRule>,
 	pub binds: Vec<Bind>,
 	pub launcher: LauncherConfig,
+	pub bar: ShowBar,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShowBar {
+	/// If Windows' own taskbar isn't there.
+	#[default]
+	Auto,
+	On,
+	Off,
+}
+
+impl ShowBar {
+	pub fn is_shown(self, as_shell: bool) -> bool {
+		self == Self::On || self == Self::Auto && as_shell
+	}
 }
 
 #[derive(Clone, Debug)]
@@ -155,6 +176,7 @@ fn read(doc: &KdlDocument) -> Parsed<Config> {
 			history: true,
 			folders: Vec::new(),
 		},
+		bar: ShowBar::default(),
 	};
 	let mut mod_key = "Alt";
 	let mut binds = None;
@@ -175,6 +197,7 @@ fn read(doc: &KdlDocument) -> Parsed<Config> {
 			"layout" => read_layout(node, &mut config)?,
 			"float" => read_float(node, &mut config)?,
 			"launcher" => read_launcher(node, &mut config.launcher)?,
+			"bar" => read_bar(node, &mut config.bar)?,
 			"binds" => binds = Some(node),
 			_ => return mistake(node, format!("there is no setting called \"{name}\"")),
 		}
@@ -203,6 +226,24 @@ fn read_launcher(section: &KdlNode, launcher: &mut LauncherConfig) -> Parsed<()>
 			}
 			"folder" => launcher.folders.push(one_string(node)?.into()),
 			name => return mistake(node, format!("launcher has no setting called \"{name}\"")),
+		}
+	}
+	Ok(())
+}
+
+fn read_bar(section: &KdlNode, bar: &mut ShowBar) -> Parsed<()> {
+	for node in children(section)? {
+		match node.name().value() {
+			"show" => {
+				let value = single(node)?;
+				*bar = match (value.as_string(), value.as_bool()) {
+					(Some("auto"), _) => ShowBar::Auto,
+					(Some("on"), _) | (_, Some(true)) => ShowBar::On,
+					(Some("off"), _) | (_, Some(false)) => ShowBar::Off,
+					_ => return mistake(node, "show must be \"auto\", \"on\" or \"off\""),
+				};
+			}
+			name => return mistake(node, format!("bar has no setting called \"{name}\"")),
 		}
 	}
 	Ok(())
@@ -537,10 +578,28 @@ mod tests {
 	}
 
 	#[test]
+	fn bar_settings() {
+		for text in ["", "bar {\n}", DEFAULT] {
+			assert_eq!(parse(text).bar, ShowBar::Auto);
+		}
+		assert_eq!(parse("bar {\n show on\n}").bar, ShowBar::On);
+		assert_eq!(parse("bar {\n show #false\n}").bar, ShowBar::Off);
+		for (text, line) in [
+			("bar {\n show \"sometimes\"\n}", 2),
+			("bar {\n\n edge \"top\"\n}", 3),
+		] {
+			assert_eq!(Config::parse(text).unwrap_err().line, line, "{text}");
+		}
+		assert!(ShowBar::Auto.is_shown(true) && !ShowBar::Auto.is_shown(false));
+		assert!(ShowBar::On.is_shown(false) && !ShowBar::Off.is_shown(true));
+	}
+
+	#[test]
 	fn only_an_untouched_old_default_is_upgraded() {
 		for old in [
 			include_str!("testdata/default-0.2.0.kdl"),
 			include_str!("testdata/default-0.3.0.kdl"),
+			include_str!("testdata/default-0.4.0.kdl"),
 		] {
 			assert_eq!(upgraded(old), Some(DEFAULT));
 			assert_eq!(upgraded(&old.replace("gaps 10", "gaps 11")), None);

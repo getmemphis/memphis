@@ -181,6 +181,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "memphis-bar"
+version = "0.4.0"
+dependencies = [
+ "memphis-core",
+ "memphis-ui",
+ "windows",
+ "windows-core",
+]
+
+[[package]]
 name = "memphis-core"
 version = "0.4.0"
 dependencies = [

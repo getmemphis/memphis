@@ -1,6 +1,7 @@
 //! Everything memphis decides without talking to Windows.
 
 pub mod autostart;
+pub mod bar;
 pub mod command;
 pub mod config;
 pub mod crash;

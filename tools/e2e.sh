@@ -106,6 +106,7 @@ wait_until "0.2.0 is current" is current 0.2.0
 wait_until "the second check is done" has update.log "up to date"
 stop
 [[ -s $app/versions/0.2.0/memphis-launcher.exe ]] || fail "the launcher is missing"
+[[ -s $app/versions/0.2.0/memphis-bar.exe ]] || fail "the bar is missing"
 echo "ok: updates on the next start"
 
 launcher=$app/versions/0.2.0/memphis-launcher.exe

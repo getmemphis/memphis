@@ -7,6 +7,7 @@ use std::{
 };
 
 use memphis_core::{
+	bar::{Command, State},
 	config::{Bind, Config},
 	desktop::{Action, Desktop, Placement, Request},
 	geometry::{Rect, WindowId},
@@ -213,6 +214,36 @@ impl Manager {
 			}
 			request => request,
 		}
+	}
+
+	/// A click in the bar. Returns what is left for the caller to do.
+	pub fn command(&mut self, command: Command) -> Option<Request> {
+		match self.desktop.command(command)? {
+			Request::Focus(_) => {
+				self.focus_model();
+				None
+			}
+			request => Some(request),
+		}
+	}
+
+	/// What the bar shows.
+	pub fn state(&self) -> State {
+		let mut state = self.desktop.state();
+		// It may be one we don't manage, like an admin's.
+		let foreground = windows::foreground();
+		if self.is_fullscreen(foreground)
+			&& let Some(frame) = windows::frame(foreground)
+		{
+			for screen in &mut state.screens {
+				screen.covered |= frame.contains(&screen.bounds);
+			}
+		}
+		state
+	}
+
+	pub fn shows_bar(&self, as_shell: bool) -> bool {
+		self.config.bar.is_shown(as_shell)
 	}
 
 	pub fn binds(&self) -> &[Bind] {

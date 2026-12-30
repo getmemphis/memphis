@@ -89,6 +89,19 @@ pub fn monitors() -> Vec<Monitor> {
 	list
 }
 
+/// Where maximized windows go on the monitor this is on. Tells nobody, since
+/// that would wait for every program.
+pub fn set_work_area(work: Rect) {
+	let mut area = RECT {
+		left: work.x,
+		top: work.y,
+		right: work.right(),
+		bottom: work.bottom(),
+	};
+	// SAFETY: `area` is a local.
+	unsafe { SystemParametersInfoW(SPI_SETWORKAREA, 0, (&raw mut area).cast(), 0) };
+}
+
 /// Every top-level window, front to back.
 pub fn all() -> Vec<HWND> {
 	unsafe extern "system" fn each(window: HWND, list: LPARAM) -> i32 {

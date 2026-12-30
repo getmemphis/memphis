@@ -76,7 +76,8 @@ impl Screen {
 /// since whatever isn't drawn stays see-through.
 pub struct Panel {
 	window: HWND,
-	/// Only while it is shown, to use no memory otherwise.
+	shown: bool,
+	/// Only while it is needed, to use no memory otherwise.
 	drawing: Option<Drawing>,
 }
 
@@ -116,6 +117,7 @@ impl Panel {
 			)?;
 			Ok(Self {
 				window,
+				shown: false,
 				drawing: None,
 			})
 		}
@@ -126,27 +128,38 @@ impl Panel {
 	}
 
 	pub fn is_shown(&self) -> bool {
-		self.drawing.is_some()
+		self.shown
 	}
 
 	/// Draws the window and shows it, centred with its top 12% down.
 	pub fn show(&mut self, screen: &Screen, size: Size, draw: impl FnOnce(&Canvas)) -> Result<()> {
+		let area = screen.area;
+		let width = (size.w * screen.scale).ceil() as i32;
+		let x = area.left + (area.right - area.left - width) / 2;
+		let y = area.top + (area.bottom - area.top) * 12 / 100;
+		self.show_at((x, y), size, screen.scale, draw)
+	}
+
+	/// Draws the window and shows it with its top left at `at`, in pixels.
+	pub fn show_at(
+		&mut self,
+		at: (i32, i32),
+		size: Size,
+		scale: f32,
+		draw: impl FnOnce(&Canvas),
+	) -> Result<()> {
 		if self.drawing.is_none() {
 			self.drawing = Some(Drawing::new()?);
 		}
 		let drawing = self.drawing.as_mut().expect("made above");
-		let area = screen.area;
 		let pixels = SIZE {
-			cx: (size.w * screen.scale).ceil() as i32,
-			cy: (size.h * screen.scale).ceil() as i32,
+			cx: (size.w * scale).ceil() as i32,
+			cy: (size.h * scale).ceil() as i32,
 		};
-		let position = POINT {
-			x: area.left + (area.right - area.left - pixels.cx) / 2,
-			y: area.top + (area.bottom - area.top) * 12 / 100,
-		};
+		let position = POINT { x: at.0, y: at.1 };
 		// SAFETY: plain Win32 calls with pointers to locals.
 		unsafe {
-			let dc = drawing.draw(pixels, screen.scale, draw)?;
+			let dc = drawing.draw(pixels, scale, draw)?;
 			let blend = BLENDFUNCTION {
 				BlendOp: AC_SRC_OVER as u8,
 				SourceConstantAlpha: 255,
@@ -166,6 +179,7 @@ impl Panel {
 			)?;
 			let _ = ShowWindow(self.window, SW_SHOWNA);
 		}
+		self.shown = true;
 		Ok(())
 	}
 
@@ -179,8 +193,17 @@ impl Panel {
 		}))
 	}
 
+	/// Frees everything that was needed for drawing. What is on screen stays,
+	/// and the next picture takes a bit longer.
+	pub fn rest(&mut self) {
+		if self.drawing.take().is_some() {
+			return_memory();
+		}
+	}
+
 	/// Also frees everything that was needed for drawing.
 	pub fn hide(&mut self) {
+		self.shown = false;
 		// SAFETY: our own window.
 		let _ = unsafe { ShowWindow(self.window, SW_HIDE) };
 		self.drawing = None;

@@ -32,6 +32,11 @@ launcher {
 	// folder "D:\\stuff"
 }
 
+bar {
+	// "auto" shows it when memphis replaces the Windows desktop. Or "on", "off".
+	show "auto"
+}
+
 // One action per shortcut. Combine Mod, Ctrl, Shift, Alt and Win with a letter,
 // digit, F1 to F12, or Left, Right, Up, Down, Home, End, PageUp, PageDown,
 // Space, Tab, Enter, Escape, Backspace, Insert, Delete, Minus, Equal, Comma,

@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::{
+	bar,
 	geometry::{Rect, WindowId},
 	parking::{Monitor, park, settle},
 	strip::{Side, Strip, Width},
@@ -450,6 +451,57 @@ impl Desktop {
 		self.find(window).is_some()
 	}
 
+	/// What the bar shows.
+	pub fn state(&self) -> bar::State {
+		let focused = self.focused();
+		let screens = self.screens.iter().enumerate().map(|(at, screen)| {
+			let spaces = screen.workspaces.iter().zip(1..);
+			let windows = spaces.flat_map(|(space, workspace)| {
+				let window = move |id| bar::Window {
+					id,
+					workspace,
+					focused: focused == Some(id),
+				};
+				space.windows().into_iter().map(window)
+			});
+			let space = &screen.workspaces[screen.active];
+			let game = space.windows().iter().any(|w| self.games.contains(w));
+			bar::Screen {
+				id: screen.monitor.id,
+				bounds: screen.monitor.bounds,
+				dpi: screen.monitor.dpi,
+				active: screen.active as u8 + 1,
+				focused: at == self.focused,
+				covered: game || space.fullscreen.is_some(),
+				windows: windows.collect(),
+			}
+		});
+		bar::State {
+			screens: screens.collect(),
+		}
+	}
+
+	/// A click in the bar. Returns what is left for the caller to do.
+	pub fn command(&mut self, command: bar::Command) -> Option<Request> {
+		let find = |id| self.screens.iter().position(|s| s.monitor.id == id);
+		match command {
+			bar::Command::OpenLauncher(screen) => {
+				self.focused = find(screen)?;
+				self.apply(&Action::OpenLauncher)
+			}
+			bar::Command::Workspace(screen, n) => {
+				self.focused = find(screen)?;
+				self.apply(&Action::FocusWorkspace(n))
+			}
+			bar::Command::Focus(window) => {
+				self.find(window)?;
+				self.window_focused(window);
+				Some(Request::Focus(window))
+			}
+			bar::Command::Close(window) => self.find(window).map(|_| Request::Close(window)),
+		}
+	}
+
 	pub fn focused(&self) -> Option<WindowId> {
 		let screen = self.screens.get(self.focused)?;
 		screen.workspaces[screen.active].focused()
@@ -721,6 +773,46 @@ mod tests {
 			Some(Request::Focus(window)) => window,
 			other => panic!("expected a focus request, got {other:?}"),
 		}
+	}
+
+	#[test]
+	fn tells_the_bar_what_is_open() {
+		let mut d = desktop(2, 2);
+		d.apply(&Action::MoveColumnToWorkspace(3));
+		let state = d.state();
+		let on: Vec<_> = (state.screens[0].windows.iter())
+			.map(|w| (w.id, w.workspace))
+			.collect();
+		assert_eq!(on, [(1, 1), (2, 3)]);
+		let focused = state.screens.iter().map(|s| s.focused);
+		assert_eq!(focused.collect::<Vec<_>>(), [true, false]);
+		assert!(state.screens[1].windows.is_empty());
+
+		d.command(bar::Command::Focus(2));
+		let screen = &d.state().screens[0];
+		assert_eq!(screen.active, 3);
+		assert!(screen.windows[1].focused && !screen.windows[0].focused);
+		assert!(!screen.covered);
+		d.set_game(2, true);
+		assert!(d.state().screens[0].covered);
+		// On another workspace it covers nothing.
+		d.command(bar::Command::Workspace(1, 1));
+		assert!(!d.state().screens[0].covered);
+	}
+
+	#[test]
+	fn ignores_clicks_on_what_is_gone() {
+		let mut d = desktop(1, 1);
+		let before = d.state();
+		for command in [
+			bar::Command::OpenLauncher(7),
+			bar::Command::Workspace(7, 2),
+			bar::Command::Focus(7),
+			bar::Command::Close(7),
+		] {
+			assert!(d.command(command).is_none());
+		}
+		assert_eq!(d.state(), before);
 	}
 
 	#[test]

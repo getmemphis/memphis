@@ -2,8 +2,10 @@
 #![windows_subsystem = "windows"]
 
 mod autostart;
+mod bar;
 mod config_file;
 mod events;
+mod helper;
 mod hotkeys;
 mod launcher;
 mod manager;
@@ -25,6 +27,7 @@ use windows_sys::Win32::{
 	UI::{HiDpi::*, WindowsAndMessaging::*},
 };
 
+use bar::Bar;
 use config_file::ConfigFile;
 use hotkeys::Hotkeys;
 use launcher::Launcher;
@@ -41,6 +44,9 @@ const RELOAD_AFTER_MS: u32 = 200;
 /// Editors can keep the file locked or missing for a while.
 const RELOAD_TRIES: u32 = 10;
 
+/// Tells that the window in `wparam` of one of our helpers listens now.
+const WM_READY: u32 = WM_APP + 2;
+
 /// Starts memphis.exe again.
 const WATCH_TIMER: usize = 3;
 
@@ -48,6 +54,7 @@ struct App {
 	manager: Manager,
 	hotkeys: Option<Hotkeys>,
 	launcher: Launcher,
+	bar: Bar,
 	file: ConfigFile,
 	watch: Option<Watch>,
 	failed_reads: u32,
@@ -120,6 +127,7 @@ unsafe fn run(args: &Args) -> bool {
 			manager: Manager::new(config),
 			hotkeys: None,
 			launcher: Launcher::new(window),
+			bar: Bar::new(window, args.shell),
 			file: ConfigFile::open(),
 			watch: Watch::new(args),
 			failed_reads: 0,
@@ -134,6 +142,12 @@ unsafe fn run(args: &Args) -> bool {
 		}
 
 		message_loop(window);
+		// First, so windows come back to the full space.
+		APP.with_borrow_mut(|app| {
+			if let Some(app) = app {
+				app.bar.configure(false);
+			}
+		});
 		manager::rescue();
 		// Gives the shortcuts back.
 		let watch = APP.take().and_then(|app| app.watch);
@@ -155,15 +169,19 @@ unsafe fn message_loop(window: HWND) {
 				TranslateMessage(&message);
 				DispatchMessageW(&message);
 			}
-			let (changed, launcher, watched) = APP.with_borrow(|app| {
+			let (changed, launcher, bar, watched) = APP.with_borrow(|app| {
 				let app = app.as_ref();
 				(
 					app.and_then(|a| a.file.changed_event()),
 					app.and_then(|a| a.launcher.process()),
+					app.and_then(|a| a.bar.process()),
 					app.and_then(|a| a.watch.as_ref()?.process()),
 				)
 			});
-			let handles: Vec<_> = [changed, launcher, watched].into_iter().flatten().collect();
+			let handles: Vec<_> = [changed, launcher, bar, watched]
+				.into_iter()
+				.flatten()
+				.collect();
 			let result = MsgWaitForMultipleObjectsEx(
 				handles.len() as u32,
 				handles.as_ptr(),
@@ -177,6 +195,11 @@ unsafe fn message_loop(window: HWND) {
 					if let Some(app) = app {
 						app.launcher.ended();
 					}
+				});
+			} else if signaled.is_some() && signaled == bar {
+				with_app(window, |app| {
+					app.bar.ended();
+					app.manager.refresh_system();
 				});
 			} else if signaled.is_some() && signaled == watched {
 				let after = APP.with_borrow_mut(|app| Some(app.as_mut()?.watch.as_mut()?.ended()));
@@ -234,7 +257,10 @@ impl App {
 		self.hotkeys = None;
 		let (hotkeys, taken) = Hotkeys::register(window, self.manager.binds());
 		self.hotkeys = Some(hotkeys);
-		self.launcher.configure(self.manager.binds());
+		let bar = self.manager.shows_bar(self.bar.as_shell());
+		self.launcher.configure(self.manager.binds(), bar);
+		self.bar.configure(bar);
+		self.manager.refresh_system();
 		if !taken.is_empty() {
 			shell::tell(format!(
 				"Windows or another program already uses these shortcuts:\n{}\n\nYou can pick others in config.kdl.",
@@ -247,7 +273,20 @@ impl App {
 		let Some(action) = self.hotkeys.as_ref().and_then(|h| h.action(id)) else {
 			return;
 		};
-		match self.manager.run(action) {
+		let request = self.manager.run(action);
+		self.finish(window, request);
+	}
+
+	/// Something was clicked in the bar.
+	fn command(&mut self, window: HWND, from: HWND, text: &str) {
+		if let Some(command) = self.bar.command(from, text) {
+			let request = self.manager.command(command);
+			self.finish(window, request);
+		}
+	}
+
+	fn finish(&mut self, window: HWND, request: Option<Request>) {
+		match request {
 			Some(Request::Close(target)) => windows::close(windows::handle(target)),
 			Some(Request::Spawn(command)) => shell::spawn(command),
 			Some(Request::OpenLauncher(monitor)) => self.launcher.open(monitor),
@@ -265,14 +304,14 @@ fn start_watch_timer(window: HWND, after: Duration) {
 
 /// Runs `change`, then lays everything out once.
 fn with_app(window: HWND, change: impl FnOnce(&mut App)) {
-	let moved = APP.with(|cell| {
+	let (moved, news) = APP.with(|cell| {
 		// Windows may call back into us in the middle of a change. Whatever
 		// that was about is covered by the check after the timer.
 		let Ok(mut slot) = cell.try_borrow_mut() else {
-			return true;
+			return (true, None);
 		};
 		let Some(app) = slot.as_mut() else {
-			return false;
+			return (false, None);
 		};
 		change(app);
 		let pending = app.manager.lay_out();
@@ -283,11 +322,24 @@ fn with_app(window: HWND, change: impl FnOnce(&mut App)) {
 		// Restarting a running timer would put the check off again and again.
 		let start = pending && !app.checking;
 		app.checking |= pending;
-		start
+		let state = app.manager.state();
+		(start, app.bar.update(window, state))
 	});
 	if moved {
 		// SAFETY: a timer on our own window.
 		unsafe { SetTimer(window, VERIFY_TIMER, VERIFY_AFTER_MS, None) };
+	}
+	// Not while the app is in use: a click in the bar can come in meanwhile.
+	if let Some(news) = news
+		&& !news.send()
+	{
+		APP.with(|cell| {
+			if let Ok(mut app) = cell.try_borrow_mut()
+				&& let Some(app) = app.as_mut()
+			{
+				app.bar.forget_sent();
+			}
+		});
 	}
 }
 
@@ -325,10 +377,23 @@ unsafe extern "system" fn on_message(
 				None => (),
 			}
 		}
-		launcher::WM_READY => with_app(window, |app| app.launcher.ready(wparam as HWND)),
+		WM_READY => with_app(window, |app| {
+			app.launcher.ready(wparam as HWND);
+			app.bar.ready(wparam as HWND);
+		}),
+		WM_COPYDATA => {
+			// SAFETY: straight from the message.
+			if let Some(text) = unsafe { bar::text(lparam) } {
+				with_app(window, |app| app.command(window, wparam as HWND, text));
+				return 1;
+			}
+		}
 		WM_HOTKEY => with_app(window, |app| app.press(window, wparam)),
 		WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_DPICHANGED => {
-			with_app(window, |app| app.manager.refresh_system());
+			with_app(window, |app| {
+				app.bar.reserve();
+				app.manager.refresh_system();
+			});
 		}
 		// Windows is shutting down. Someone could still cancel that, without
 		// anything left to bring parked windows back.

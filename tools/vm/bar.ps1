@@ -1,0 +1,101 @@
+# Checks the bar. Run like tiling.ps1, with memphis-bar.exe and
+# memphis-launcher.exe next to memphis-wm.exe. Closes explorer, which comes
+# back at the end.
+param([string]$Wm, [string]$Only = '*')
+. "$PSScriptRoot\common.ps1"
+
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices; using System.Threading;
+[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class Devices {}
+[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDevices { int a(); int Default(int flow, int role, out IDevice d); }
+[Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDevice { int Activate(ref Guid i, int c, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
+[Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IVolume { int a(); int b(); int c(); int d(); int e(); int f(); int Get(out float v); }
+public static class M {
+	[DllImport("user32")] static extern bool SystemParametersInfo(int a, int b, int[] r, int f);
+	[DllImport("user32")] static extern bool SetCursorPos(int x, int y);
+	[DllImport("user32")] static extern void mouse_event(int f, int x, int y, int d, IntPtr e);
+	public static string Work() { var r = new int[4]; SystemParametersInfo(0x30, 0, r, 0); return string.Join(" ", r); }
+	public static void Move(int x, int y) { SetCursorPos(x, y); mouse_event(1, 0, 0, 0, IntPtr.Zero); Thread.Sleep(150); }
+	public static void Click(int x, int y) { Move(x, y); mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); Thread.Sleep(500); }
+	public static void Middle(int x, int y) { Move(x, y); mouse_event(0x20, 0, 0, 0, IntPtr.Zero); mouse_event(0x40, 0, 0, 0, IntPtr.Zero); Thread.Sleep(500); }
+	public static void Wheel(int steps) { mouse_event(0x800, 0, 0, steps * 120, IntPtr.Zero); Thread.Sleep(400); }
+	public static int Volume() { IDevice d; ((IDevices)new Devices()).Default(0, 1, out d); var g = typeof(IVolume).GUID; object o; d.Activate(ref g, 23, IntPtr.Zero, out o); float v; ((IVolume)o).Get(out v); return (int)Math.Round(v * 100); }
+}
+'@
+
+$scale = $dpi / 96
+$SW = $screen.Bounds.Width
+$middle = [int]($SW / 2); $row = [int]($SH - 40 * $scale)
+$full = "0 0 $SW $SH"; $reserved = "0 0 $SW $($SH - [math]::Truncate(68 * $scale))"
+function Tab-At($n) { [int]((12 + 70 + 36 * ($n - 1) + 16) * $scale) }
+function Bar { [U]::FindWindow('memphis-bar', 'Bar') }
+function Bar-Is($shown) { Until "bar is not $(if ($shown) { 'shown' } else { 'hidden' })" { [U]::IsWindowVisible((Bar)) -eq $shown } }
+function Until($what, [scriptblock]$test, $tries = 50) { for ($i = 0; $i -lt $tries; $i++) { if (& $test) { return }; Start-Sleep -Milliseconds 100 }; throw $what }
+function Work-Is($want) { Until "work area is $([M]::Work()), not $want" { [M]::Work() -eq $want } }
+function Title-Is($want) { Until "$([U]::Title()) is in front, not $want" { [U]::Title() -eq $want } 20 }
+
+Remove-Item $config -EA 0
+Stop-Process -Name memphis-wm, memphis-bar, memphis-launcher, testwin -Force -EA 0
+taskkill /f /im explorer.exe 2>&1 | Out-Null; Start-Sleep 1
+$wmp = Start-Process $Wm '--shell' -PassThru; $null = $wmp.Handle
+
+Check 'shows up and takes its space' { Bar-Is $true; Work-Is $reserved }
+Check 'windows stay above it' {
+	Open one | Out-Null
+	$f = [int[]]([U]::Frame('one') -split '[, x]')
+	Truly "ends at $($f[1] + $f[3])" ($f[1] + $f[3] -lt $SH - 68 * $scale)
+}
+Check 'workspaces' {
+	Open one | Out-Null
+	[M]::Click((Tab-At 2), $row); Offscreen 'one'
+	[M]::Click((Tab-At 1), $row); Onscreen 'one'; Title-Is 'one'
+}
+Check 'a click goes through the windows of an app' {
+	Open one | Out-Null; Open two | Out-Null; Title-Is 'two'
+	[M]::Click($middle, $row); Title-Is 'one'
+	[M]::Click($middle, $row); Title-Is 'two'
+}
+Check 'a click finds a window elsewhere' {
+	Open one | Out-Null
+	[M]::Click((Tab-At 2), $row); Offscreen 'one'
+	[M]::Click($middle, $row); Onscreen 'one'; Title-Is 'one'
+}
+Check 'middle click closes' {
+	Open one | Out-Null; [M]::Middle($middle, $row)
+	Until 'one is still there' { [U]::Find('one') -eq [IntPtr]::Zero }
+}
+Check 'never takes the keyboard' {
+	Open one | Out-Null; [M]::Click([int]($SW - 60 * $scale), $row); Title-Is 'one'
+}
+Check 'the logo opens the launcher' {
+	[M]::Click([int](40 * $scale), $row)
+	$panel = [U]::FindWindow('memphis-launcher', 'Launcher')
+	Until 'no launcher' { [U]::IsWindowVisible($panel) }; [U]::Press(27)
+}
+Check 'the wheel changes the volume' {
+	$before = [M]::Volume(); [M]::Move([int]($SW - 170 * $scale), $row)
+	[M]::Wheel(-2); $after = [M]::Volume(); [M]::Wheel(2)
+	Truly "from $before to $after" ($after -eq $before - 4)
+}
+Check 'hides for fullscreen programs' {
+	$p = Open big full; Bar-Is $false; $p.Kill(); Bar-Is $true
+}
+Check 'comes back after a crash' {
+	Stop-Process -Name memphis-bar -Force; Start-Sleep -Milliseconds 300
+	Bar-Is $true; Work-Is $reserved
+	Open one | Out-Null; [M]::Click((Tab-At 2), $row); Offscreen 'one'; [M]::Click((Tab-At 1), $row)
+}
+Check 'rests, and stays small' {
+	$p = Get-Process memphis-bar; $cpu = $p.CPU; Start-Sleep 5; $p.Refresh()
+	$size = [math]::Round($p.PrivateMemorySize64 / 1MB, 1)
+	"        $size MiB, $([math]::Round(($p.CPU - $cpu) * 1000)) ms in 5 s"
+	Truly 'busy while nothing happens' ($p.CPU - $cpu -lt 0.05); Truly "$size MiB" ($size -lt 10)
+}
+Check 'gives the space back' {
+	[U]::PostMessage([U]::FindWindow('memphis', 'memphis'), 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+	Until 'wm still runs' { $wmp.HasExited }; Until 'bar still runs' { -not (Get-Process memphis-bar -EA 0) }
+	Until 'no explorer' { [U]::FindWindow('Shell_TrayWnd', [NullString]::Value) -ne [IntPtr]::Zero } 100
+	Truly "work area is $([M]::Work())" ([M]::Work() -ne $reserved)
+}
+Stop-Process -Name memphis-wm, memphis-bar, memphis-launcher -Force -EA 0
+if (-not (Get-Process explorer -EA 0)) { Start-Process explorer.exe }

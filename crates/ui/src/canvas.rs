@@ -1,5 +1,7 @@
+use std::iter;
+
 use memphis_core::{
-	svg::{Point, Segment, Tile},
+	svg::{Point, Segment, Shape, Tile},
 	theme::Theme,
 };
 use windows::{
@@ -33,6 +35,10 @@ pub enum Font {
 	Small,
 	/// Outfit Bold 64.
 	Huge,
+	/// Outfit Bold 16, for single digits.
+	Number,
+	/// Segoe UI Variable 14, semibold.
+	NoteStrong,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,7 +67,7 @@ pub(crate) struct Tools {
 	pub d2d: ID2D1Factory,
 	dwrite: IDWriteFactory5,
 	loader: IDWriteInMemoryFontFileLoader,
-	formats: [IDWriteTextFormat; 6],
+	formats: [IDWriteTextFormat; 8],
 	/// Lines with round ends and corners.
 	round: ID2D1StrokeStyle,
 }
@@ -131,6 +137,8 @@ impl Tools {
 				format(None, &text, DWRITE_FONT_WEIGHT_NORMAL, 14.0)?,
 				format(None, &small, DWRITE_FONT_WEIGHT_NORMAL, 12.0)?,
 				format(Some(&own), &"Outfit".into(), DWRITE_FONT_WEIGHT_BOLD, 64.0)?,
+				format(Some(&own), &"Outfit".into(), DWRITE_FONT_WEIGHT_BOLD, 16.0)?,
+				format(None, &text, DWRITE_FONT_WEIGHT_SEMI_BOLD, 14.0)?,
 			];
 			Ok(Self {
 				d2d,
@@ -339,13 +347,34 @@ impl Canvas<'_> {
 			};
 			self.fill_rounded(whole, 9.0 * scale, tile.background);
 		}
+		let own = |c| if theme.plain_icons { color } else { c };
+		let shapes = tile.shapes.iter();
+		let shapes = shapes.filter(|s| !theme.plain_icons || s.line.is_some());
+		self.shapes(shapes, at, scale, own);
+	}
+
+	/// An icon without a tile. Contrast themes leave `fill` out.
+	pub fn line_icon(&self, icon: &[Shape], at: Point, size: f32, line: u32, fill: Option<u32>) {
+		let colored = icon.iter().filter_map(|s| match (s.line, fill) {
+			(Some(_), _) => Some((s, line)),
+			(None, fill) => Some((s, fill?)),
+		});
+		for (shape, color) in colored {
+			self.shapes(iter::once(shape), at, size / 24.0, |_| color);
+		}
+	}
+
+	fn shapes<'s>(
+		&self,
+		shapes: impl Iterator<Item = &'s Shape>,
+		at: Point,
+		scale: f32,
+		color: impl Fn(u32) -> u32,
+	) {
 		let mut before = Matrix3x2::default();
 		// SAFETY: plain COM calls. The old transform comes back below.
 		unsafe { self.target.GetTransform(&mut before) };
-		for shape in &tile.shapes {
-			if theme.plain_icons && shape.line.is_none() {
-				continue;
-			}
+		for shape in shapes {
 			let Ok(path) = self.geometry(&shape.path) else {
 				continue;
 			};
@@ -357,14 +386,13 @@ impl Canvas<'_> {
 				m31: at.0 + shape.offset.0 * scale,
 				m32: at.1 + shape.offset.1 * scale,
 			};
-			let own = |c: Option<u32>| c.map(|c| if theme.plain_icons { color } else { c });
 			// SAFETY: as above.
 			unsafe {
 				self.target.SetTransform(&(place * before));
-				if let Some(brush) = own(shape.fill).and_then(|c| self.brush(c)) {
+				if let Some(brush) = shape.fill.and_then(|c| self.brush(color(c))) {
 					self.target.FillGeometry(&path, &brush, None);
 				}
-				if let Some(brush) = own(shape.line).and_then(|c| self.brush(c)) {
+				if let Some(brush) = shape.line.and_then(|c| self.brush(color(c))) {
 					self.target
 						.DrawGeometry(&path, &brush, 2.0, &self.tools.round);
 				}

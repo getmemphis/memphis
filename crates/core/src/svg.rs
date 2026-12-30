@@ -153,6 +153,23 @@ pub fn tile(svg: &str) -> Option<Tile> {
 	})
 }
 
+/// An icon without a tile, 24 wide. Its colors are up to whoever draws it, so
+/// `fill` and `line` only say which of the two a shape has.
+pub fn line(svg: &str) -> Option<Vec<Shape>> {
+	let tags = svg.split('<').filter(|t| t.starts_with("path "));
+	let shapes = tags.map(|tag| {
+		let fill = attribute(tag, "transform").is_some();
+		let offset = if fill { 1.5 } else { 0.0 };
+		Some(Shape {
+			path: path(attribute(tag, "d")?)?,
+			offset: (offset, offset),
+			fill: fill.then_some(0),
+			line: (!fill).then_some(0),
+		})
+	});
+	shapes.collect()
+}
+
 fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
 	let start = tag.find(&format!(" {name}=\""))? + name.len() + 3;
 	tag[start..].split('"').next()
@@ -165,6 +182,17 @@ fn color(text: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
 	use super::{Segment::*, *};
+
+	#[test]
+	fn reads_every_line_icon() {
+		let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/icons/line");
+		for file in std::fs::read_dir(folder).unwrap() {
+			let file = file.unwrap().path();
+			let shapes = line(&std::fs::read_to_string(&file).unwrap());
+			let lines = shapes.map(|s| s.iter().filter(|s| s.line.is_some()).count());
+			assert!(lines.is_some_and(|n| n > 0), "{}", file.display());
+		}
+	}
 
 	#[test]
 	fn reads_all_commands() {
