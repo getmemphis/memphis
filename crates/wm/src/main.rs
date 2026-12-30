@@ -47,6 +47,8 @@ struct App {
 	launcher: Launcher,
 	file: ConfigFile,
 	watch: Option<Watch>,
+	/// memphis runs instead of explorer.
+	shell: bool,
 	failed_reads: u32,
 	/// The timer for `VERIFY_TIMER` is running.
 	checking: bool,
@@ -111,7 +113,7 @@ unsafe fn run(args: &Args) -> bool {
 			return false;
 		}
 
-		let config = Config::parse(DEFAULT).expect("the default config is valid");
+		let config = Config::parse(DEFAULT, args.shell).expect("the default config is valid");
 		events::listen(window);
 		APP.set(Some(App {
 			manager: Manager::new(config),
@@ -119,6 +121,7 @@ unsafe fn run(args: &Args) -> bool {
 			launcher: Launcher::new(window),
 			file: ConfigFile::open(),
 			watch: Watch::new(args),
+			shell: args.shell,
 			failed_reads: 0,
 			checking: false,
 		}));
@@ -207,7 +210,7 @@ impl App {
 				return;
 			}
 		};
-		match Config::parse(&text) {
+		match Config::parse(&text, self.shell) {
 			Ok(config) => {
 				shell::close_message();
 				self.manager.configure(config);

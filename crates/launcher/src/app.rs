@@ -94,8 +94,9 @@ impl App {
 
 	fn read_files(&mut self) {
 		let config = fs::read_to_string(folder().join("config.kdl")).unwrap_or_default();
-		// memphis-wm.exe already complains about mistakes.
-		if let Ok(config) = Config::parse(&config) {
+		// memphis-wm.exe already complains about mistakes, and the shortcuts
+		// are none of our business.
+		if let Ok(config) = Config::parse(&config, false) {
 			self.config = config.launcher;
 		}
 		self.history = if self.config.history {

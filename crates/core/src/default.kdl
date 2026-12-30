@@ -2,9 +2,10 @@
 // If something is wrong in here, memphis tells you and keeps the last good settings.
 // Delete the file and restart memphis to get the defaults back.
 
-// What "Mod" means in the shortcuts below: "Alt" or "Win".
-// Most Win shortcuts are taken while explorer is running.
-mod-key "Alt"
+// What "Mod" means in the shortcuts below: "Alt", "Win" or "auto".
+// auto is Win while memphis is your shell, and Alt next to explorer,
+// which uses most Win shortcuts itself.
+mod-key "auto"
 
 layout {
 	// Width of new windows: "third", "half", "two-thirds" or "full".

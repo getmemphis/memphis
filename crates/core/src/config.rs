@@ -13,9 +13,17 @@ use crate::{
 pub const DEFAULT: &str = include_str!("default.kdl");
 
 /// SHA-256 of the defaults of 0.2.0, the last ones without the launcher.
-const OLD_DEFAULT: [u8; 32] = [
-	0x29, 0x88, 0xea, 0xb1, 0x6b, 0x3f, 0xe1, 0xc6, 0x45, 0x7b, 0x05, 0x21, 0x06, 0xa5, 0xef, 0x95,
-	0x96, 0x0f, 0xa6, 0xbc, 0x82, 0xd7, 0xac, 0x6b, 0x6d, 0x63, 0x3a, 0x4b, 0x36, 0x84, 0x6c, 0xe3,
+const OLD_DEFAULTS: [[u8; 32]; 2] = [
+	[
+		0x29, 0x88, 0xea, 0xb1, 0x6b, 0x3f, 0xe1, 0xc6, 0x45, 0x7b, 0x05, 0x21, 0x06, 0xa5, 0xef,
+		0x95, 0x96, 0x0f, 0xa6, 0xbc, 0x82, 0xd7, 0xac, 0x6b, 0x6d, 0x63, 0x3a, 0x4b, 0x36, 0x84,
+		0x6c, 0xe3,
+	],
+	[
+		0xeb, 0x4a, 0x92, 0xc9, 0x92, 0x8c, 0xaa, 0xa4, 0xe4, 0x40, 0x05, 0x06, 0x10, 0x20, 0xeb,
+		0x0e, 0x94, 0x6e, 0x12, 0x8a, 0xe0, 0x95, 0x5d, 0x18, 0xd0, 0x33, 0x92, 0x10, 0x9f, 0xfd,
+		0x28, 0x92,
+	],
 ];
 
 const MAX_PIXELS: i32 = 10_000;
@@ -71,7 +79,9 @@ pub struct ConfigError {
 
 /// The new defaults, if `text` is an old default that was never edited.
 pub fn upgraded(text: &str) -> Option<&'static str> {
-	(Sha256::digest(text)[..] == OLD_DEFAULT).then_some(DEFAULT)
+	OLD_DEFAULTS
+		.contains(&Sha256::digest(text).into())
+		.then_some(DEFAULT)
 }
 
 /// What float rules look at.
@@ -101,14 +111,15 @@ fn mistake<T>(node: &KdlNode, message: impl Into<String>) -> Parsed<T> {
 }
 
 impl Config {
-	pub fn parse(text: &str) -> Result<Self, ConfigError> {
+	/// `shell` tells whether memphis runs instead of explorer.
+	pub fn parse(text: &str, shell: bool) -> Result<Self, ConfigError> {
 		let text = text.trim_start_matches('\u{feff}');
 		let in_line = |e: Mistake| ConfigError {
 			line: 1 + text.bytes().take(e.at).filter(|b| *b == b'\n').count(),
 			message: e.message,
 		};
 		let own = document(text).map_err(in_line)?;
-		let config = read(&own).map_err(in_line)?;
+		let config = read(&own, shell).map_err(in_line)?;
 		Ok(config)
 	}
 
@@ -134,7 +145,7 @@ fn document(text: &str) -> Parsed<KdlDocument> {
 	})
 }
 
-fn read(doc: &KdlDocument) -> Parsed<Config> {
+fn read(doc: &KdlDocument, shell: bool) -> Parsed<Config> {
 	let mut config = Config {
 		new_window: Width::Half,
 		gaps: 10,
@@ -146,7 +157,8 @@ fn read(doc: &KdlDocument) -> Parsed<Config> {
 			folders: Vec::new(),
 		},
 	};
-	let mut mod_key = "Alt";
+	let auto = if shell { "Win" } else { "Alt" };
+	let mut mod_key = auto;
 	let mut binds = None;
 	let mut seen: Vec<&str> = Vec::new();
 	for node in doc.nodes() {
@@ -158,8 +170,10 @@ fn read(doc: &KdlDocument) -> Parsed<Config> {
 		match name {
 			"mod-key" => {
 				mod_key = one_string(node)?;
-				if !["Alt", "Win"].contains(&mod_key) {
-					return mistake(node, "mod-key must be \"Alt\" or \"Win\"");
+				if mod_key == "auto" {
+					mod_key = auto;
+				} else if !["Alt", "Win"].contains(&mod_key) {
+					return mistake(node, "mod-key must be \"auto\", \"Alt\" or \"Win\"");
 				}
 			}
 			"layout" => read_layout(node, &mut config)?,
@@ -468,7 +482,7 @@ mod tests {
 	use super::*;
 
 	fn parse(text: &str) -> Config {
-		Config::parse(text).unwrap_or_else(|e| panic!("line {}: {}", e.line, e.message))
+		Config::parse(text, false).unwrap_or_else(|e| panic!("line {}: {}", e.line, e.message))
 	}
 
 	fn bind(text: &str) -> Bind {
@@ -522,16 +536,20 @@ mod tests {
 			("launcher {\n\n sound on\n}", 3),
 			("binds {\n Mod+D { open-launcher 1; }\n}", 2),
 		] {
-			assert_eq!(Config::parse(text).unwrap_err().line, line, "{text}");
+			assert_eq!(Config::parse(text, false).unwrap_err().line, line, "{text}");
 		}
 	}
 
 	#[test]
 	fn only_an_untouched_old_default_is_upgraded() {
-		let old = include_str!("testdata/default-0.2.0.kdl");
-		assert_eq!(upgraded(old), Some(DEFAULT));
-		assert_eq!(upgraded(&old.replace("gaps 10", "gaps 11")), None);
-		assert_eq!(upgraded(&format!("{old}\n")), None);
+		for old in [
+			include_str!("testdata/default-0.2.0.kdl"),
+			include_str!("testdata/default-0.3.0.kdl"),
+		] {
+			assert_eq!(upgraded(old), Some(DEFAULT));
+			assert_eq!(upgraded(&old.replace("gaps 10", "gaps 11")), None);
+			assert_eq!(upgraded(&format!("{old}\n")), None);
+		}
 		assert_eq!(upgraded(DEFAULT), None);
 		assert_eq!(upgraded(""), None);
 	}
@@ -585,6 +603,19 @@ mod tests {
 	}
 
 	#[test]
+	fn auto_mod_key_depends_on_the_shell() {
+		for text in ["", "mod-key \"auto\"", DEFAULT] {
+			let win = |shell| {
+				let config = Config::parse(text, shell).ok().unwrap();
+				config.binds.iter().all(|b| b.keys.win && !b.keys.alt)
+			};
+			assert!(win(true) && !win(false), "{text}");
+		}
+		let alt = Config::parse("mod-key \"Alt\"", true).ok().unwrap();
+		assert!(alt.binds.iter().all(|b| b.keys.alt && !b.keys.win));
+	}
+
+	#[test]
 	fn actions_with_arguments() {
 		assert_eq!(
 			bind("Mod+T { spawn \"cmd.exe\" \"/k\" \"dir\"; }").action,
@@ -625,7 +656,7 @@ mod tests {
 			(3, "layout {\n}\nlayout {\n}"),
 			(2, "layout {\n gaps 5 \"\n}\n"),
 		] {
-			match Config::parse(text) {
+			match Config::parse(text, false) {
 				Ok(_) => panic!("accepted:\n{text}"),
 				Err(e) => {
 					assert_eq!(e.line, line, "{}:\n{text}", e.message);
@@ -640,7 +671,7 @@ mod tests {
 		let config = parse("\u{feff}layout {\r\n gaps 7\r\n}\r\n");
 		assert_eq!(config.gaps, 7);
 		assert_eq!(
-			Config::parse("\u{feff}\r\n\r\nnope\r\n")
+			Config::parse("\u{feff}\r\n\r\nnope\r\n", false)
 				.err()
 				.unwrap()
 				.line,
