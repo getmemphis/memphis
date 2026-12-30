@@ -6,11 +6,12 @@ const MAX: usize = 500;
 const HALF_LIFE: f64 = 14.0 * 24.0 * 3600.0;
 
 /// Newest first.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct History {
 	entries: Vec<Opened>,
 }
 
+#[derive(Clone)]
 struct Opened {
 	id: String,
 	/// Seconds since 1970.

@@ -115,6 +115,7 @@ impl App {
 		self.read_files();
 		for source in &mut self.sources {
 			source.refresh(&self.config);
+			source.opened(&self.config, &self.history);
 		}
 		let layout = Layout::on(&screen);
 		self.list = List::new(layout.rows);
@@ -212,11 +213,14 @@ impl App {
 			open::tell(format!("Couldn't show the launcher.\n{}", e.message()));
 			return self.close(true);
 		}
-		self.describe();
+		let empty = self.list.count() == 0 && self.sum == Sum::Unfinished;
+		let help = view.hint.or(empty.then_some(view.empty));
+		let help = help.unwrap_or_default().to_string();
+		self.describe(help);
 	}
 
 	/// Tells screen readers what is on screen.
-	fn describe(&self) {
+	fn describe(&self, help: String) {
 		let Some(open) = &self.open else { return };
 		let mut corner = RECT::default();
 		// SAFETY: our own window.
@@ -257,6 +261,7 @@ impl App {
 			window: self.panel.window(),
 			text: self.field.text().into(),
 			text_place: place(open.layout.text()),
+			help,
 			items,
 			selected: self.list.selected_row(),
 			reading_list: self.moved,

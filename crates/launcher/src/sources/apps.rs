@@ -1,11 +1,4 @@
-use std::{
-	collections::HashSet,
-	sync::{
-		Arc, Mutex,
-		atomic::{AtomicBool, Ordering},
-	},
-	thread,
-};
+use std::collections::HashSet;
 
 use memphis_core::{
 	config::LauncherConfig,
@@ -25,23 +18,19 @@ use windows::{
 	core::{BOOL, PWSTR, Result},
 };
 
-use super::{Source, changed};
+use super::{Listed, Source};
 use crate::open::{Action, How};
 
 /// Everything in the Start menu.
 pub struct Apps {
-	window: HWND,
-	all: Arc<Mutex<Vec<App>>>,
-	listing: Arc<AtomicBool>,
+	all: Listed<App>,
 	running: HashSet<String>,
 }
 
 impl Apps {
 	pub fn new(window: HWND) -> Self {
 		Self {
-			window,
-			all: Arc::default(),
-			listing: Arc::default(),
+			all: Listed::new(window),
 			running: HashSet::new(),
 		}
 	}
@@ -54,34 +43,19 @@ impl Source for Apps {
 
 	fn refresh(&mut self, _: &LauncherConfig) {
 		self.running = running();
-		if self.listing.swap(true, Ordering::Relaxed) {
-			return;
-		}
-		let (all, listing) = (self.all.clone(), self.listing.clone());
-		let window = self.window.0 as isize;
-		thread::spawn(move || {
-			// Without a new list the old one stays.
-			let new = list().unwrap_or_default();
-			let mut all = all.lock().unwrap();
-			listing.store(false, Ordering::Relaxed);
-			if !new.is_empty() && *all != new {
-				*all = new;
-				drop(all);
-				changed(window);
-			}
-		});
+		self.all.read(|| list().ok());
 	}
 
 	fn find(&mut self, finder: &Finder) -> Vec<Entry> {
-		let all = self.all.lock().unwrap();
+		let all = self.all.get();
 		let entries = all.iter().filter_map(|a| a.entry(finder, &self.running));
 		entries.collect()
 	}
 
 	fn open(&self, id: &str, how: How) -> Option<Action> {
-		let id = id.strip_prefix("app:")?;
-		let all = self.all.lock().unwrap();
-		let app = all.iter().find(|a| a.id == id)?;
+		let all = self.all.get();
+		let app = all.iter().find(|a| a.entry_id() == id)?;
+		let id = &app.id;
 		let link = |s: &str| s.contains("://");
 		if how == How::Folder {
 			let file = app.target.contains('\\') && !link(&app.target);
@@ -90,7 +64,7 @@ impl Source for Apps {
 		Some(Action::Start {
 			name: app.name.clone(),
 			file: match link(id) {
-				true => id.into(),
+				true => id.clone(),
 				false => format!("shell:AppsFolder\\{id}"),
 			},
 			args: String::new(),
@@ -99,12 +73,12 @@ impl Source for Apps {
 	}
 
 	fn busy(&self) -> bool {
-		self.listing.load(Ordering::Relaxed) && self.all.lock().unwrap().is_empty()
+		self.all.is_missing()
 	}
 }
 
 /// Takes ownership of a string from the shell.
-fn text(text: PWSTR) -> String {
+pub fn text(text: PWSTR) -> String {
 	// SAFETY: the shell gave us a string that ends, and leaves freeing to us.
 	unsafe {
 		let owned = text.to_string().unwrap_or_default();

@@ -14,7 +14,7 @@ use memphis_ui::Image;
 use windows::{
 	Win32::{
 		Foundation::*,
-		Graphics::Gdi::*,
+		Graphics::{Gdi::*, Imaging::*},
 		System::Com::*,
 		UI::{Shell::*, WindowsAndMessaging::PostMessageW},
 	},
@@ -25,8 +25,7 @@ use crate::ICONS;
 
 struct Wanted {
 	entry: String,
-	/// What the shell calls it.
-	path: String,
+	icon: Icon,
 	pixels: i32,
 }
 
@@ -44,11 +43,9 @@ impl Icons {
 	/// Posts `ICONS` to the window whenever some of them are there.
 	pub fn want(&mut self, window: HWND, entries: &[Entry], pixels: i32) {
 		for entry in entries {
-			let path = match &entry.icon {
-				Icon::Tile(_) => continue,
-				Icon::App(id) => format!("shell:AppsFolder\\{id}"),
-				Icon::File(path) => path.to_string_lossy().into_owned(),
-			};
+			if matches!(entry.icon, Icon::Tile(_)) {
+				continue;
+			}
 			if !self.asked.insert(entry.id.clone()) {
 				continue;
 			}
@@ -58,10 +55,10 @@ impl Icons {
 				thread::spawn(move || work(window, receiver, &arrived));
 				sender
 			});
-			let entry = entry.id.clone();
+			let (entry, icon) = (entry.id.clone(), &entry.icon);
 			let _ = worker.send(Wanted {
 				entry,
-				path,
+				icon: icon.clone(),
 				pixels,
 			});
 		}
@@ -85,7 +82,7 @@ fn work(window: isize, wanted: Receiver<Wanted>, arrived: &Mutex<Vec<(String, Im
 	// SAFETY: closed below, on the same thread.
 	let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
 	for wanted in wanted {
-		if let Ok(image) = load(&wanted.path, wanted.pixels) {
+		if let Ok(image) = load(&wanted.icon, wanted.pixels) {
 			arrived.lock().unwrap().push((wanted.entry, image));
 			// SAFETY: accepts any handle.
 			let _ =
@@ -96,11 +93,50 @@ fn work(window: isize, wanted: Receiver<Wanted>, arrived: &Mutex<Vec<(String, Im
 	unsafe { CoUninitialize() };
 }
 
-fn load(path: &str, pixels: i32) -> Result<Image> {
+fn load(icon: &Icon, pixels: i32) -> Result<Image> {
+	match icon {
+		Icon::Tile(_) => Err(E_INVALIDARG.into()),
+		Icon::App(id) => load_icon(&format!("shell:AppsFolder\\{id}").into(), pixels),
+		Icon::File(path) => load_icon(&path.as_path().into(), pixels),
+		Icon::Picture(path) => load_picture(&path.as_path().into()),
+	}
+}
+
+fn load_picture(path: &HSTRING) -> Result<Image> {
+	// SAFETY: COM calls on one thread, and the buffer is as big as the picture.
+	unsafe {
+		let factory: IWICImagingFactory =
+			CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+		let decoder = factory.CreateDecoderFromFilename(
+			path,
+			None,
+			GENERIC_READ,
+			WICDecodeMetadataCacheOnDemand,
+		)?;
+		let frame = decoder.GetFrame(0)?;
+		let picture = WICConvertBitmapSource(&GUID_WICPixelFormat32bppPBGRA, &frame)?;
+		let (mut width, mut height) = (0, 0);
+		picture.GetSize(&mut width, &mut height)?;
+		if width > 256 || height > 256 {
+			// Not an icon, whatever it is.
+			return Err(E_FAIL.into());
+		}
+		let mut pixels = vec![0; (width * height * 4) as usize];
+		picture.CopyPixels(std::ptr::null(), width * 4, &mut pixels)?;
+		Ok(Image {
+			width,
+			height,
+			pixels,
+		})
+	}
+}
+
+/// The icon Windows would show.
+fn load_icon(path: &HSTRING, pixels: i32) -> Result<Image> {
 	// SAFETY: the buffer has the size the header says, and the bitmap is freed
 	// after its last use.
 	unsafe {
-		let item: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(path), None)?;
+		let item: IShellItemImageFactory = SHCreateItemFromParsingName(path, None)?;
 		let size = SIZE {
 			cx: pixels,
 			cy: pixels,

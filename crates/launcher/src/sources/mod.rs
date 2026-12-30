@@ -1,11 +1,22 @@
 //! Where results come from. Everything the launcher can find is a source.
 
 mod apps;
+mod files;
 mod power;
+mod run;
+mod steam;
+
+use std::{
+	sync::{
+		Arc, Mutex, MutexGuard,
+		atomic::{AtomicBool, Ordering},
+	},
+	thread,
+};
 
 use memphis_core::{
 	config::LauncherConfig,
-	launcher::{Entry, Mode, finder::Finder},
+	launcher::{Entry, Mode, finder::Finder, history::History},
 };
 use windows::Win32::{
 	Foundation::*,
@@ -22,6 +33,9 @@ pub trait Source {
 
 	/// The panel opens. Looks for new things in the background.
 	fn refresh(&mut self, _config: &LauncherConfig) {}
+
+	/// The panel is open now.
+	fn opened(&mut self, _config: &LauncherConfig, _history: &History) {}
 
 	/// The panel closed. Frees what isn't needed to open it again.
 	fn close(&mut self) {}
@@ -46,9 +60,60 @@ pub trait Source {
 
 pub fn all(window: HWND, wm: Option<HWND>) -> Vec<Box<dyn Source>> {
 	vec![
+		// Before the apps, it knows more about games that are in both.
+		Box::new(steam::Steam::new(window)),
 		Box::new(apps::Apps::new(window)),
+		Box::new(files::Documents::new(window)),
+		Box::new(run::Run::new(window)),
 		Box::new(power::Power { wm }),
 	]
+}
+
+/// A list that is read on another thread, and stays until the next one.
+struct Listed<T> {
+	window: isize,
+	all: Arc<Mutex<Vec<T>>>,
+	reading: Arc<AtomicBool>,
+}
+
+impl<T: PartialEq + Send + 'static> Listed<T> {
+	fn new(window: HWND) -> Self {
+		Self {
+			window: window.0 as isize,
+			all: Arc::default(),
+			reading: Arc::default(),
+		}
+	}
+
+	/// Without a new list the old one stays.
+	fn read(&self, read: impl FnOnce() -> Option<Vec<T>> + Send + 'static) {
+		if self.reading.swap(true, Ordering::Relaxed) {
+			return;
+		}
+		let (window, all) = (self.window, self.all.clone());
+		let reading = self.reading.clone();
+		thread::spawn(move || {
+			let new = read();
+			let mut all = all.lock().unwrap();
+			reading.store(false, Ordering::Relaxed);
+			if let Some(new) = new
+				&& *all != new
+			{
+				*all = new;
+				drop(all);
+				changed(window);
+			}
+		});
+	}
+
+	fn get(&self) -> MutexGuard<'_, Vec<T>> {
+		self.all.lock().unwrap()
+	}
+
+	/// The first list isn't there yet.
+	fn is_missing(&self) -> bool {
+		self.reading.load(Ordering::Relaxed) && self.get().is_empty()
+	}
 }
 
 /// Tells the window that there is something new.

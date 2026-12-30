@@ -32,6 +32,16 @@ impl<'a> Finder<'a> {
 		}
 	}
 
+	pub fn text(&self) -> &str {
+		self.text
+	}
+
+	/// Without a text: everything opened before, without the `prefix`.
+	pub fn opened<'b>(&'b self, prefix: &'b str) -> impl Iterator<Item = &'b str> {
+		let all = self.favourites.iter();
+		all.filter_map(move |id| id.strip_prefix(prefix))
+	}
+
 	pub fn find(&self, id: &str, name: &str) -> Option<Found> {
 		let found = matching::find(self.text, name)?;
 		let place = self.favourites.iter().position(|f| *f == id);
@@ -82,6 +92,17 @@ mod tests {
 				.unwrap()
 				.last
 		);
+	}
+
+	#[test]
+	fn lists_what_was_opened_from_one_source() {
+		let history = History::parse("3 1 file:/a\n2 1 app:b\n1 1 file:/c\n");
+		let opened = |text: &str| {
+			let finder = Finder::new(text, &history, 3);
+			finder.opened("file:").map(String::from).collect::<Vec<_>>()
+		};
+		assert_eq!(opened(""), ["/a", "/c"]);
+		assert!(opened("a").is_empty());
 	}
 
 	#[test]

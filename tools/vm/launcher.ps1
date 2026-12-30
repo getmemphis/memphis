@@ -1,6 +1,6 @@
 # Checks the launcher. Run like tiling.ps1, with memphis-launcher.exe next to
 # memphis-wm.exe and without touching the keyboard. Replaces the config.
-# "alone *" are the slow ones that need no memphis-wm.exe, "keys *" and "apps *" the others.
+# "alone *" are the slow ones that need no memphis-wm.exe, "keys *", "apps *" and "files *" the others.
 param([string]$Wm, [string]$Only = '*')
 . "$PSScriptRoot\common.ps1"
 
@@ -20,7 +20,7 @@ function Enter-Text($text) {
 		switch -CaseSensitive ($c) {
 			'>' { [U]::Press($Shift, 0xbe) } '=' { [U]::Press(0xbb) } ':' { [U]::Press($Shift, 0xba) }
 			'+' { [U]::Press($Shift, 0xbb) } '*' { [U]::Press($Shift, 0x38) } '.' { [U]::Press(0xbe) } ' ' { [U]::Press(0x20) }
-			'-' { [U]::Press(0xbd) } '/' { [U]::Press(0xbf) } '\' { [U]::Press(0xdc) }
+			'-' { [U]::Press(0xbd) } '/' { [U]::Press(0xbf) } '\' { [U]::Press(0xdc) } '%' { [U]::Press($Shift, 0x35) } '"' { [U]::Press($Shift, 0xde) }
 			default { [U]::Press((Letter $c)) }
 		}
 	}
@@ -87,7 +87,7 @@ Check 'alone ends with its parent' {
 	}
 }
 
-if ('keys' -notlike $Only.Split(' ')[0] -and 'apps' -notlike $Only.Split(' ')[0]) { return }
+if ('keys' -notlike $Only.Split(' ')[0] -and 'apps' -notlike $Only.Split(' ')[0] -and 'files' -notlike $Only.Split(' ')[0]) { return }
 
 # From here on with memphis-wm.exe and real key presses.
 Remove-Item "$env:APPDATA\memphis\*" -EA 0
@@ -188,6 +188,60 @@ Check 'apps missing program says so once' {
 }
 Check 'apps removed ones are gone' { Remove-Item "$menu\Qwerty Two.lnk"; Start-Sleep 6; Open-Panel; Start-Sleep 1; Enter-Text 'qwerty'; Truly "finds $(Items)" (((Items) -join ',') -eq 'Qwerty One'); Close-Panel }
 if ('apps' -like $Only.Split(' ')[0]) { Get-Process testwin -EA 0 | Stop-Process; Remove-Item "$menu\*Qwerty*", "$menu\Zxcv.lnk" }
+
+$docs = [Environment]::GetFolderPath('MyDocuments'); $many = "$env:USERPROFILE\many"; $steam = "$env:TEMP\steam"
+function Help { (Part 'text').Current.HelpText }
+if ('files' -like $Only.Split(' ')[0]) {
+	# A Steam with one game, whose links open a test window.
+	New-Item -ItemType Directory -Force "$steam\steamapps\common\Wobbly", "$steam\appcache\librarycache\570", "$docs\qqfolder", 'HKCU:\Software\Valve\Steam', 'HKCU:\Software\Classes\steam\shell\open\command' | Out-Null
+	Set-ItemProperty HKCU:\Software\Valve\Steam SteamPath $steam.Replace('\', '/'); Set-ItemProperty HKCU:\Software\Classes\steam 'URL Protocol' ''; Set-ItemProperty HKCU:\Software\Classes\steam\shell\open\command '(default)' "`"$win`" `"%1`" normal 600"
+	[IO.File]::WriteAllText("$steam\steamapps\libraryfolders.vdf", '"libraryfolders" { "0" { "path" "Q:\\gone" } "1" { "path" "' + $steam.Replace('\', '\\') + '" } }')
+	[IO.File]::WriteAllText("$steam\steamapps\appmanifest_570.acf", '"AppState" { "appid" "570" "name" "Wobbly Game" "StateFlags" "4" "installdir" "Wobbly" }')
+	[IO.File]::WriteAllText("$steam\steamapps\appmanifest_228980.acf", '"AppState" { "appid" "228980" "name" "Wobbly Redist" "StateFlags" "4" }')
+	$b = New-Object Drawing.Bitmap 32, 32; [Drawing.Graphics]::FromImage($b).Clear([Drawing.Color]::Green); $b.Save("$steam\appcache\librarycache\570\0bbb630d63262dd66d2fdd0f7d37e8661a410075.jpg", [Drawing.Imaging.ImageFormat]::Jpeg)
+	"[InternetShortcut]`r`nURL=steam://rungameid/570`r`n" | Set-Content "$menu\Wobbly Game.url"
+	[IO.File]::WriteAllText("$docs\qqfolder\qqnote.txt", 'x'); if (-not (Test-Path "$docs\qqhidden.txt")) { [IO.File]::WriteAllText("$docs\qqhidden.txt", 'x') }; attrib +h "$docs\qqhidden.txt"
+	if (-not (Test-Path "$docs\qqlink")) { cmd /c mklink /J "$docs\qqlink" C:\Windows\Media | Out-Null }
+	if (-not (Test-Path "$many\d49")) {
+		Add-Type -TypeDefinition 'public static class M { public static void Make(string at) { System.Threading.Tasks.Parallel.For(0, 50, d => { var f = at + "\\d" + d; System.IO.Directory.CreateDirectory(f); for (int i = 0; i < 1000; i++) System.IO.File.Create(f + "\\holiday picture " + d + " " + i + ".jpg").Dispose(); }); } }'
+		[M]::Make($many)
+	}
+	Open-Panel; Start-Sleep 3; Close-Panel
+}
+function With-Folder($folder, [scriptblock]$body) {
+	$text = Get-Content $config -Raw; [IO.File]::WriteAllText($config, ($text -replace '(?m)^(\s*)history on', "`$1history on`n`$1folder `"$($folder.Replace('\', '\\'))`"")); Truly 'not changed' ((Get-Content $config -Raw) -ne $text)
+	try { Start-Sleep 1; & $body } finally { Close-Panel; [IO.File]::WriteAllText($config, $text); Start-Sleep 1 }
+}
+Check 'files steam game once' { Finds 'wobb' 'Wobbly Game'; Start-Sleep 1; Truly "finds $(Items)" (((Items) -join ',') -eq 'Wobbly Game'); Close-Panel }
+Check 'files starts it through steam' { Finds 'wobb' 'Wobbly Game'; [U]::Press($Enter); Has-Window 'steam://rungameid/570'; Open-Panel; Truly "first: $(Items)" (@(Items)[0] -eq 'Wobbly Game'); Close-Panel }
+Check 'files finds and opens a file' {
+	Open-Panel; Enter-Text 'qq'; Until "finds $(Items)" { @(Items).Count -ge 2 }; Start-Sleep 1; Truly "finds $(Items)" (((Items) -join ',') -eq 'qqfolder,qqnote.txt'); Truly "detail $(Detail 'qqnote.txt')" ((Detail 'qqnote.txt') -eq 'qqfolder')
+	Close-Panel; Finds 'qqn' 'qqnote.txt'; [U]::Press($Enter); Until "in front: $([U]::Title())" { [U]::Title() -like 'qqnote*' } 80; Stop-Process -Name notepad -Force; Start-Sleep 1
+	Open-Panel; Truly "first: $(Items)" (@(Items)[0] -eq 'qqnote.txt' -and (Detail 'qqnote.txt') -eq 'Last opened'); Close-Panel
+}
+Check 'files apps come first' { Finds 'no' 'Notepad'; Close-Panel }
+Check 'files 50000 are quick' {
+	With-Folder $many {
+		Open-Panel; [U]::Press((Letter H)); [U]::Press((Letter O)); $t = [Diagnostics.Stopwatch]::StartNew(); Until 'nothing' { @(Items) -like 'holiday*' } 100; "  ms: first results $($t.ElapsedMilliseconds)"
+		Enter-Text 'liday 49 99'; $t.Restart(); Until "finds $(Items)" { @(Items)[0] -like 'holiday picture 49 99*' } 100; "  ms: after typing more $($t.ElapsedMilliseconds)"
+		Truly "help: $(Help)" ((Help) -like 'Searching the first 50 000 files'); $p = Get-Process memphis-launcher; "  MiB open: $([math]::Round($p.PrivateMemorySize64 / 1MB, 1))"; Close-Panel; Start-Sleep 1; $p.Refresh(); "  MiB closed: $([math]::Round($p.PrivateMemorySize64 / 1MB, 1))"
+	}
+}
+# Nothing has this address, so Windows waits 21 s for it.
+Check 'files missing share is no problem' {
+	With-Folder '\\10.0.2.77\share' { foreach ($i in 1..3) { Finds 'qqn' 'qqnote.txt'; Close-Panel }; Open-Panel; Enter-Text 'qqzz'; Start-Sleep 1; Truly "help: $(Help)" ((Help) -eq 'Searching'); $n = (Get-Process memphis-launcher).Threads.Count; Truly "$n threads" ($n -lt 25) }
+}
+Check 'files are there after opening twice quickly' {
+	With-Folder $many { foreach ($i in 1..5) { [U]::PostMessage((Window), $toggleMessage, [U]::MonitorFromWindow([IntPtr]::Zero, 1), [IntPtr]::Zero) | Out-Null }; Panel-Is $true; Enter-Text 'holiday 49 99'; Until "finds $(Items)" { @(Items)[0] -like 'holiday picture 49 99*' } }
+
+}
+Check 'files runs commands' {
+	Remove-Item "$env:TEMP\ran" -EA 0; Open-Panel; Enter-Text '>cmd /c mkdir %temp%\ran'; Until "finds $(Items)" { @(Items).Count -eq 2 }; Truly "finds $(Items), $(Detail 'cmd')" ((Items)[0] -eq 'cmd' -and (Detail 'cmd') -eq 'Windows Command Processor'); [U]::Press($Enter); Until 'did not run' { Test-Path "$env:TEMP\ran" }; Remove-Item "$env:TEMP\ran"
+	Open-Panel; Enter-Text '>%temp%\testwin.exe typed normal 600'; Truly "finds $(Items)" (@(Items).Count -eq 1); [U]::Press($Enter); Has-Window typed
+	Open-Panel; Enter-Text '>qqnothing'; [U]::Press($Enter); Focused memphis; $said = [U]::Message(); [U]::Press($Esc); Truly "says $said" ($said -like "Couldn't start qqnothing.*")
+	Truly 'commands are in the history' (-not (Select-String -Quiet -SimpleMatch 'mkdir' $history))
+}
+if ('files' -like $Only.Split(' ')[0]) { Get-Process testwin -EA 0 | Stop-Process; Remove-Item "$menu\Wobbly Game.url" }
 
 Check 'keys back to the desktop' { Open-Panel; Enter-Text ':back'; [U]::Press($Enter); Truly 'memphis still runs' ($wmp.WaitForExit(4000)); Until 'launcher still runs' { -not (Get-Process memphis-launcher -EA 0) }; Start-Wm; Until 'no window' { (Window) -ne [IntPtr]::Zero } }
 End-Checks

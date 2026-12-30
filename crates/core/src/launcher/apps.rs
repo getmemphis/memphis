@@ -34,13 +34,21 @@ impl App {
 		!(name.is_empty() || website(&id) || website(&target) || document || uninstaller)
 	}
 
+	pub fn entry_id(&self) -> String {
+		let game = self.id.strip_prefix("steam://rungameid/");
+		match game.and_then(|g| g.trim_end_matches('/').parse::<u32>().ok()) {
+			Some(game) => format!("steam:{game}"),
+			None => format!("app:{}", self.id),
+		}
+	}
+
 	/// `running` has ids and programs in lower case.
 	pub fn is_running(&self, running: &HashSet<String>) -> bool {
 		running.contains(&self.id.to_lowercase()) || running.contains(&self.target.to_lowercase())
 	}
 
 	pub fn entry(&self, finder: &Finder, running: &HashSet<String>) -> Option<Entry> {
-		let id = format!("app:{}", self.id);
+		let id = self.entry_id();
 		let found = finder.find(&id, &self.name)?;
 		let detail = match () {
 			() if found.last => "Last opened",
@@ -132,6 +140,20 @@ mod tests {
 		assert_eq!(detail("Foo", "fo"), "Running");
 		assert_eq!(detail("Bar", ""), "Running");
 		assert_eq!(detail("Baz", ""), "");
+	}
+
+	/// So one that is also installed in Steam shows once.
+	#[test]
+	fn steam_games_have_the_id_of_the_game() {
+		assert_eq!(
+			app("steam://rungameid/570", "Dota 2", "").entry_id(),
+			"steam:570"
+		);
+		assert_eq!(
+			app("steam://open/games", "Games", "").entry_id(),
+			"app:steam://open/games"
+		);
+		assert_eq!(app("Foo", "Foo", "").entry_id(), "app:Foo");
 	}
 
 	#[test]

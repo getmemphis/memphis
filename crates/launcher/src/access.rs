@@ -33,6 +33,8 @@ pub struct Content {
 	pub window: HWND,
 	pub text: String,
 	pub text_place: Place,
+	/// Something to know about the results.
+	pub help: String,
 	/// The visible entries.
 	pub items: Vec<Item>,
 	pub selected: usize,
@@ -193,6 +195,9 @@ impl IRawElementProviderSimple_Impl for Element_Impl {
 			},
 			UIA_ItemStatusPropertyId if matches!(self.part, Part::Item(_)) => {
 				text(&self.item(|i| i.detail.clone())?)
+			}
+			UIA_HelpTextPropertyId if self.part == Part::Text => {
+				text(&content(|c| Some(c.help.clone())).unwrap_or_default())
 			}
 			UIA_AutomationIdPropertyId => match self.part {
 				Part::Window => text("launcher"),
