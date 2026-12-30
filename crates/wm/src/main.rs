@@ -211,6 +211,7 @@ impl App {
 		match self.manager.run(action) {
 			Some(Request::Close(target)) => windows::close(windows::handle(target)),
 			Some(Request::Spawn(command)) => shell::spawn(command),
+			Some(Request::OpenLauncher(_)) => (),
 			// Destroying it right here would call back into us.
 			Some(Request::Quit) => windows::close(window),
 			Some(Request::Focus(_)) | None => (),

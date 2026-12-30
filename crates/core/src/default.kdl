@@ -23,6 +23,14 @@ float {
 	// app "steam.exe" title="Friends*"
 }
 
+launcher {
+	// Remember what you open, to show it first: on or off.
+	history on
+
+	// Search files in these folders too.
+	// folder "D:\\stuff"
+}
+
 // One action per shortcut. Combine Mod, Ctrl, Shift, Alt and Win with a letter,
 // digit, F1 to F12, or Left, Right, Up, Down, Home, End, PageUp, PageDown,
 // Space, Tab, Enter, Escape, Backspace, Insert, Delete, Minus, Equal, Comma,
@@ -30,6 +38,7 @@ float {
 // Removing a line turns that shortcut off. Ctrl+Alt with a letter is the same
 // as AltGr, which types letters on many keyboards.
 binds {
+	Mod+D { open-launcher; }
 	Mod+T { spawn "powershell.exe"; }
 
 	Mod+Q { close-window; }

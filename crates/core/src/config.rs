@@ -1,4 +1,8 @@
+use std::path::PathBuf;
+
 use kdl::{KdlDocument, KdlNode, KdlValue};
+
+use sha2::{Digest, Sha256};
 
 use crate::{
 	desktop::{Action, WORKSPACES},
@@ -7,6 +11,12 @@ use crate::{
 
 /// Written when there is no config yet, and used for whatever one leaves out.
 pub const DEFAULT: &str = include_str!("default.kdl");
+
+/// SHA-256 of the defaults of 0.2.0, the last ones without the launcher.
+const OLD_DEFAULT: [u8; 32] = [
+	0x29, 0x88, 0xea, 0xb1, 0x6b, 0x3f, 0xe1, 0xc6, 0x45, 0x7b, 0x05, 0x21, 0x06, 0xa5, 0xef, 0x95,
+	0x96, 0x0f, 0xa6, 0xbc, 0x82, 0xd7, 0xac, 0x6b, 0x6d, 0x63, 0x3a, 0x4b, 0x36, 0x84, 0x6c, 0xe3,
+];
 
 const MAX_PIXELS: i32 = 10_000;
 
@@ -42,12 +52,26 @@ pub struct Config {
 	pub float_below: i32,
 	pub float_rules: Vec<FloatRule>,
 	pub binds: Vec<Bind>,
+	pub launcher: LauncherConfig,
+}
+
+#[derive(Clone, Debug)]
+pub struct LauncherConfig {
+	/// Remember what was opened.
+	pub history: bool,
+	/// Searched besides the user's own folders.
+	pub folders: Vec<PathBuf>,
 }
 
 #[derive(Clone, Debug)]
 pub struct ConfigError {
 	pub line: usize,
 	pub message: String,
+}
+
+/// The new defaults, if `text` is an old default that was never edited.
+pub fn upgraded(text: &str) -> Option<&'static str> {
+	(Sha256::digest(text)[..] == OLD_DEFAULT).then_some(DEFAULT)
 }
 
 /// What float rules look at.
@@ -117,6 +141,10 @@ fn read(doc: &KdlDocument) -> Parsed<Config> {
 		float_below: 300,
 		float_rules: Vec::new(),
 		binds: Vec::new(),
+		launcher: LauncherConfig {
+			history: true,
+			folders: Vec::new(),
+		},
 	};
 	let mut mod_key = "Alt";
 	let mut binds = None;
@@ -136,6 +164,7 @@ fn read(doc: &KdlDocument) -> Parsed<Config> {
 			}
 			"layout" => read_layout(node, &mut config)?,
 			"float" => read_float(node, &mut config)?,
+			"launcher" => read_launcher(node, &mut config.launcher)?,
 			"binds" => binds = Some(node),
 			_ => return mistake(node, format!("there is no setting called \"{name}\"")),
 		}
@@ -149,6 +178,24 @@ fn read(doc: &KdlDocument) -> Parsed<Config> {
 		}
 	};
 	Ok(config)
+}
+
+fn read_launcher(section: &KdlNode, launcher: &mut LauncherConfig) -> Parsed<()> {
+	for node in children(section)? {
+		match node.name().value() {
+			"history" => {
+				let value = single(node)?;
+				launcher.history = match (value.as_string(), value.as_bool()) {
+					(Some("on"), _) | (_, Some(true)) => true,
+					(Some("off"), _) | (_, Some(false)) => false,
+					_ => return mistake(node, "history must be on or off"),
+				};
+			}
+			"folder" => launcher.folders.push(one_string(node)?.into()),
+			name => return mistake(node, format!("launcher has no setting called \"{name}\"")),
+		}
+	}
+	Ok(())
 }
 
 fn read_layout(section: &KdlNode, config: &mut Config) -> Parsed<()> {
@@ -324,6 +371,7 @@ fn read_action(node: &KdlNode) -> Parsed<Action> {
 		_ => (),
 	}
 	let action = match name {
+		"open-launcher" => Action::OpenLauncher,
 		"close-window" => Action::CloseWindow,
 		"fullscreen-window" => Action::FullscreenWindow,
 		"maximize-column" => Action::MaximizeColumn,
@@ -439,9 +487,9 @@ mod tests {
 	}
 
 	#[test]
-	fn default_config_parses_with_35_binds() {
+	fn default_config_parses_with_36_binds() {
 		let config = parse(DEFAULT);
-		assert_eq!(config.binds.len(), 35);
+		assert_eq!(config.binds.len(), 36);
 		assert_eq!(config.new_window, Width::Half);
 		assert_eq!(config.gaps, 10);
 		assert_eq!(config.float_below, 300);
@@ -449,12 +497,52 @@ mod tests {
 	}
 
 	#[test]
+	fn launcher_settings() {
+		assert_eq!(
+			bind("Mod+D { open-launcher; }").action,
+			Action::OpenLauncher
+		);
+		assert!(
+			parse(DEFAULT)
+				.binds
+				.iter()
+				.any(|b| b.action == Action::OpenLauncher)
+		);
+		for text in ["", DEFAULT] {
+			let launcher = parse(text).launcher;
+			assert!(launcher.history && launcher.folders.is_empty());
+		}
+		let own = parse("launcher {\n history off\n folder \"D:\\\\stuff\"\n folder \"E:\\\\\"\n}")
+			.launcher;
+		assert!(!own.history);
+		assert_eq!(own.folders, ["D:\\stuff", "E:\\"].map(PathBuf::from));
+		assert!(parse("launcher {\n history #true\n}").launcher.history);
+		for (text, line) in [
+			("launcher {\n history maybe\n}", 2),
+			("launcher {\n\n sound on\n}", 3),
+			("binds {\n Mod+D { open-launcher 1; }\n}", 2),
+		] {
+			assert_eq!(Config::parse(text).unwrap_err().line, line, "{text}");
+		}
+	}
+
+	#[test]
+	fn only_an_untouched_old_default_is_upgraded() {
+		let old = include_str!("testdata/default-0.2.0.kdl");
+		assert_eq!(upgraded(old), Some(DEFAULT));
+		assert_eq!(upgraded(&old.replace("gaps 10", "gaps 11")), None);
+		assert_eq!(upgraded(&format!("{old}\n")), None);
+		assert_eq!(upgraded(DEFAULT), None);
+		assert_eq!(upgraded(""), None);
+	}
+
+	#[test]
 	fn missing_parts_use_defaults() {
 		let empty = parse("");
-		assert_eq!(empty.binds.len(), 35);
+		assert_eq!(empty.binds.len(), 36);
 		let some = parse("layout {\n gaps 4\n}");
 		assert_eq!((some.gaps, some.new_window), (4, Width::Half));
-		assert_eq!(some.binds.len(), 35);
+		assert_eq!(some.binds.len(), 36);
 	}
 
 	#[test]

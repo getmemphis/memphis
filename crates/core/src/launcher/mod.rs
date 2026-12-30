@@ -3,8 +3,10 @@
 use std::path::PathBuf;
 
 pub mod field;
+pub mod history;
 pub mod list;
 pub mod matching;
+pub mod steam;
 pub mod sum;
 
 /// Groups are listed one after the other.
