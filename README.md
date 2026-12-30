@@ -1,47 +1,79 @@
-# memphis
+<p align="center">
+  <img src="assets/readme/hero.svg" width="100%" alt="memphis: a tiny shell for windows">
+</p>
 
-a tiny shell for windows, made for the pc that only exists to play that one game linux won't run.
+<p align="center">
+  <a href="https://github.com/getmemphis/memphis/releases/latest"><img src="assets/readme/button-download.svg" height="46" alt="download"></a>&nbsp;
+  <a href="#keys"><img src="assets/readme/button-keys.svg" height="46" alt="all the keys"></a>&nbsp;
+  <a href="#config"><img src="assets/readme/button-config.svg" height="46" alt="make it yours"></a>&nbsp;
+  <a href="#hi"><img src="assets/readme/button-hi.svg" height="46" alt="say hi"></a>
+</p>
+
+memphis is a tiny shell for windows, made for the pc that only exists to play that one game linux won't run.
 
 the plan: tiling windows, workspaces, a launcher and a little bar, all from the keyboard and with barely any memory. no desktop icons, no widgets, no news you didn't ask for.
 
-**it's early!** right now memphis tiles your windows next to the normal windows desktop, finds and opens your stuff, and keeps itself up to date. if you're brave it can already replace the desktop altogether. the bar comes later.
+> [!NOTE]
+> **it's early!** it's been tested in a virtual machine so far, so real games and a second monitor are still uncharted. if something acts up there, [tell us](https://github.com/getmemphis/memphis/issues)!
 
-it's been tested in a virtual machine so far, so real games and a second monitor are still uncharted. if something acts up there, [tell us](https://github.com/getmemphis/memphis/issues)!
+| what | does it work? |
+| :-- | :-- |
+| tiling and workspaces | yes |
+| the launcher | yes |
+| updating itself | yes |
+| replacing the windows desktop | yes, if you're brave |
+| the bar, with a clock, volume, wifi and tray | not yet |
 
-## how it works
+## <img src="assets/icons/tile/snapping.svg" width="30" align="top" alt=""> how it works
+
+<p align="center">
+  <img src="assets/readme/strip.svg" width="100%" alt="an animation of the strip: alt and the arrow keys go from window to window, new windows open next door, and every workspace has its own strip">
+</p>
 
 your windows sit side by side in one long strip that scrolls. new ones open to the right of the one you're using, and nothing gets squished to make room. every monitor has nine workspaces, each with its own strip.
 
 dialogs and tiny windows float on top. fullscreen games are left alone, and so are programs that run as admin.
 
+<a id="keys"></a>
+
+## <img src="assets/icons/tile/hotkeys.svg" width="30" align="top" alt=""> the keys
+
 | keys | what happens |
-| --- | --- |
-| `alt` + `←` `→` | go to the window next door |
-| `alt` + `ctrl` + `←` `→` | move the window |
-| `alt` + `↑` `↓`, or `1` to `9` | switch workspace |
-| `alt` + `ctrl` + `1` to `9` | take the window to a workspace |
-| `alt` + `shift` + `←` `→` | go to the other monitor |
-| `alt` + `ctrl` + `shift` + `←` `→` | take the window to the other monitor |
-| `alt` + `e` | next width: half, two thirds, a third |
-| `alt` + `w` | as wide as the screen, and back |
-| `alt` + `f` | fullscreen, and back |
-| `alt` + `v` | float, and back |
-| `alt` + `d` | open the launcher |
-| `alt` + `t` | open a terminal |
-| `alt` + `q` | close the window |
-| `alt` + `shift` + `e` | quit memphis and get all your windows back |
+| :-- | :-- |
+| **moving around** | |
+| <kbd>alt</kbd> + <kbd>←</kbd> <kbd>→</kbd> | go to the window next door |
+| <kbd>alt</kbd> + <kbd>ctrl</kbd> + <kbd>←</kbd> <kbd>→</kbd> | move the window |
+| <kbd>alt</kbd> + <kbd>shift</kbd> + <kbd>←</kbd> <kbd>→</kbd> | go to the other monitor |
+| <kbd>alt</kbd> + <kbd>ctrl</kbd> + <kbd>shift</kbd> + <kbd>←</kbd> <kbd>→</kbd> | take the window to the other monitor |
+| **workspaces** | |
+| <kbd>alt</kbd> + <kbd>↑</kbd> <kbd>↓</kbd>, or <kbd>1</kbd> to <kbd>9</kbd> | switch workspace |
+| <kbd>alt</kbd> + <kbd>ctrl</kbd> + <kbd>1</kbd> to <kbd>9</kbd> | take the window to a workspace |
+| **windows** | |
+| <kbd>alt</kbd> + <kbd>e</kbd> | next width: half, two thirds, a third |
+| <kbd>alt</kbd> + <kbd>w</kbd> | as wide as the screen, and back |
+| <kbd>alt</kbd> + <kbd>f</kbd> | fullscreen, and back |
+| <kbd>alt</kbd> + <kbd>v</kbd> | float, and back |
+| <kbd>alt</kbd> + <kbd>q</kbd> | close the window |
+| **everything else** | |
+| <kbd>alt</kbd> + <kbd>d</kbd> | open the launcher |
+| <kbd>alt</kbd> + <kbd>t</kbd> | open a terminal |
+| <kbd>alt</kbd> + <kbd>shift</kbd> + <kbd>e</kbd> | quit memphis and get all your windows back |
 
-## the launcher
+## <img src="assets/icons/tile/launcher-search.svg" width="30" align="top" alt=""> the launcher
 
-press `alt` + `d`, type a few letters, hit `enter`. it knows your apps, your steam games, and the files in your own folders. what you open a lot moves up, and with nothing typed the last thing you opened is on top.
+<p align="center">
+  <img src="assets/readme/launcher.svg" width="100%" alt="the launcher finding a game, working out a sum and showing the power options">
+</p>
+
+press <kbd>alt</kbd> + <kbd>d</kbd>, type a few letters, hit <kbd>enter</kbd>. it knows your apps, your steam games, and the files in your own folders. what you open a lot moves up, and with nothing typed the last thing you opened is on top.
 
 | start with | and you get |
 | --- | --- |
 | `>` | commands, like `>ping 1.1.1.1` |
-| `=` | a calculator, like `=200*15%`. `enter` copies the result |
+| `=` | a calculator, like `=200*15%`. <kbd>enter</kbd> copies the result |
 | `:` | lock, sleep, sign out, restart, shut down, or back to plain windows |
 
-`ctrl` + `enter` shows something in its folder, `ctrl` + `shift` + `enter` runs it as admin. `esc` clears what you typed, then closes.
+<kbd>ctrl</kbd> + <kbd>enter</kbd> shows something in its folder, <kbd>ctrl</kbd> + <kbd>shift</kbd> + <kbd>enter</kbd> runs it as admin. <kbd>esc</kbd> clears what you typed, then closes.
 
 it remembers what you opened in `%APPDATA%\memphis\history`. that file never leaves your pc, and you can turn it off:
 
@@ -58,7 +90,7 @@ did you already change your config before 0.3.0? then memphis won't touch it, so
 Mod+D { open-launcher; }
 ```
 
-## instead of the windows desktop
+## <img src="assets/icons/tile/desktop.svg" width="30" align="top" alt=""> instead of the windows desktop
 
 memphis runs next to the normal desktop until you say otherwise. to sign in straight into memphis, open the launcher and type `:use`. no taskbar, no start menu, and no admin rights needed. it only changes your own account.
 
@@ -66,17 +98,34 @@ there's no clock, volume, wifi or tray in memphis yet, so maybe wait for those i
 
 - apps that start with windows still do, minus the ones you switched off in task manager. what didn't start is in `autostart.log`
 - if memphis crashes it comes right back, with your windows where they were. if it keeps crashing, the windows desktop opens instead and your game keeps running
-- `alt` + `shift` + `e` brings the windows desktop back until you sign in again. `:stop` in the launcher does it for good
+- <kbd>alt</kbd> + <kbd>shift</kbd> + <kbd>e</kbd> brings the windows desktop back until you sign in again. `:stop` in the launcher does it for good
 
-one catch: windows only asks about unsaved work when its own desktop is running. memphis asks too, but only if you sign out, restart or shut down from its launcher. with `ctrl` + `alt` + `del` or the power button, save first!
+one catch: windows only asks about unsaved work when its own desktop is running. memphis asks too, but only if you sign out, restart or shut down from its launcher. with <kbd>ctrl</kbd> + <kbd>alt</kbd> + <kbd>del</kbd> or the power button, save first!
 
-ever stuck on an empty screen? press `ctrl` + `shift` + `esc`, pick "run new task" and type `explorer.exe`.
+ever stuck on an empty screen? press <kbd>ctrl</kbd> + <kbd>shift</kbd> + <kbd>esc</kbd>, pick "run new task" and type `explorer.exe`.
 
-## making it yours
+<a id="config"></a>
+
+## <img src="assets/icons/tile/themes.svg" width="30" align="top" alt=""> making it yours
 
 everything above lives in `%APPDATA%\memphis\config.kdl`, with a note next to each setting. shortcuts, gaps, how wide new windows are, and what should float. save the file and it applies right away. if there's a typo, memphis tells you the line and keeps going with what it had.
 
-## installing
+a little taste:
+
+```kdl
+mod-key "Alt" // or "Win"
+
+layout {
+	new-window "half" // "third", "two-thirds" or "full"
+	gaps 10
+}
+
+float {
+	app "steam.exe" title="Friends*"
+}
+```
+
+## <img src="assets/icons/tile/import.svg" width="30" align="top" alt=""> installing
 
 1. grab `memphis-x.y.z.zip` from the [latest release](https://github.com/getmemphis/memphis/releases/latest)
 2. extract it into `%LOCALAPPDATA%\memphis`
@@ -84,15 +133,31 @@ everything above lives in `%APPDATA%\memphis\config.kdl`, with a note next to ea
 
 windows may warn you that it doesn't know who made this. that's expected, we don't have a certificate from microsoft's list.
 
-to remove it, type `:stop` in the launcher if memphis is your shell. then quit memphis with `alt` + `shift` + `e` and delete that folder and `%APPDATA%\memphis`. that's all of it.
+to remove it, type `:stop` in the launcher if memphis is your shell. then quit memphis with <kbd>alt</kbd> + <kbd>shift</kbd> + <kbd>e</kbd> and delete that folder and `%APPDATA%\memphis`. that's all of it.
 
-## updates
+## <img src="assets/icons/tile/updates.svg" width="30" align="top" alt=""> updates
 
 memphis looks for a new release when it starts, and switches to it the next time you start it. it never swaps anything while you're playing.
 
 every update is signed with a key that isn't stored on github, and memphis checks each file against that signature before using it. the zip you download the first time isn't covered by that, so get it from the page linked above. if a new version keeps crashing, memphis goes back to the one before it. you can see how the last check went in `update.log`.
 
-## building
+## <img src="assets/icons/tile/wallpaper.svg" width="30" align="top" alt=""> wallpapers
+
+they're made to go with memphis, but they look good without it too. click one for the full size.
+
+<p align="center">
+  <a href="assets/wallpapers/memphis-arches.png"><img src="assets/wallpapers/svg/memphis-arches.svg" width="32%" alt="arches wallpaper"></a>
+  <a href="assets/wallpapers/memphis-skyline.png"><img src="assets/wallpapers/svg/memphis-skyline.svg" width="32%" alt="skyline wallpaper"></a>
+  <a href="assets/wallpapers/memphis-gallery.png"><img src="assets/wallpapers/svg/memphis-gallery.svg" width="32%" alt="gallery wallpaper"></a>
+  <a href="assets/wallpapers/memphis-terrazzo.png"><img src="assets/wallpapers/svg/memphis-terrazzo.svg" width="32%" alt="terrazzo wallpaper"></a>
+  <a href="assets/wallpapers/memphis-quarters.png"><img src="assets/wallpapers/svg/memphis-quarters.svg" width="32%" alt="quarters wallpaper"></a>
+  <a href="assets/wallpapers/memphis-tiles.png"><img src="assets/wallpapers/svg/memphis-tiles.svg" width="32%" alt="tiles wallpaper"></a>
+  <a href="assets/wallpapers/memphis-echo.png"><img src="assets/wallpapers/svg/memphis-echo.svg" width="32%" alt="echo wallpaper"></a>
+  <a href="assets/wallpapers/memphis-arcade.png"><img src="assets/wallpapers/svg/memphis-arcade.svg" width="32%" alt="arcade wallpaper"></a>
+  <a href="assets/wallpapers/memphis-afterhours.png"><img src="assets/wallpapers/svg/memphis-afterhours.svg" width="32%" alt="afterhours wallpaper"></a>
+</p>
+
+## <img src="assets/icons/tile/developer.svg" width="30" align="top" alt=""> building
 
 you need rust with the `x86_64-pc-windows-gnu` target, mingw-w64, and `zip`. wine and minisign are for the full test.
 
@@ -104,10 +169,18 @@ tools/package.sh dist/x # the exes and the zip
 
 `tools/vm` has checks for tiling, shortcuts, the launcher and running as the shell that need a real windows.
 
-## say hi
+<a id="hi"></a>
+
+## <img src="assets/icons/tile/account.svg" width="30" align="top" alt=""> say hi
 
 chloë & contributors, <memphis@kkaii.xyz>
 
-## license
+how everything should look is written down in the [design language](<docs/design-language/Memphis Design Language.md>), with [mockups](docs/design-language/mockups) of what's still to come.
+
+## <img src="assets/icons/tile/about.svg" width="30" align="top" alt=""> license
 
 the code is [AGPL-3.0](LICENSE), the icons and logo are [CC BY-SA 4.0](assets/LICENSE), and the font in the launcher is outfit, under the [OFL](assets/fonts/OFL.txt).
+
+<p align="center">
+  <img src="assets/readme/footer.svg" width="100%" alt="">
+</p>
