@@ -1,12 +1,12 @@
 //! Messages and starting programs. Both can take long, so they get their own
 //! threads.
 
-use std::{env, ptr, thread};
+use std::{env, io, ptr, thread};
 
 use memphis_core::command::join_args;
 use memphis_win::wide;
 use windows_sys::Win32::{
-	Foundation::{ERROR_CANCELLED, GetLastError},
+	Foundation::ERROR_CANCELLED,
 	System::Com::*,
 	UI::{Shell::*, WindowsAndMessaging::*},
 };
@@ -47,30 +47,36 @@ pub fn spawn(command: Vec<String>) {
 	};
 	let (program, args) = (program.clone(), join_args(args));
 	thread::spawn(move || {
-		let file = wide(&program);
-		let args = wide(&args);
-		// Not memphis' own folder, that would keep updates from replacing it.
-		let folder = wide(&env::var("USERPROFILE").unwrap_or_default());
-		// SAFETY: every string is NUL-terminated and outlives the call.
-		let error = unsafe {
-			CoInitializeEx(ptr::null(), COINIT_APARTMENTTHREADED as u32);
-			let mut info = SHELLEXECUTEINFOW {
-				cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
-				fMask: SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC,
-				lpFile: file.as_ptr(),
-				lpParameters: args.as_ptr(),
-				lpDirectory: folder.as_ptr(),
-				nShow: SW_SHOWNORMAL,
-				..std::mem::zeroed()
-			};
-			let started = ShellExecuteExW(&mut info) != 0;
-			let error = GetLastError();
-			CoUninitialize();
-			if started { 0 } else { error }
-		};
-		if error != 0 && error != ERROR_CANCELLED {
-			let reason = std::io::Error::from_raw_os_error(error as i32);
-			tell(format!("Couldn't start {program}.\n{reason}"));
+		if let Err(e) = start(&program, &args)
+			&& e.raw_os_error() != Some(ERROR_CANCELLED as i32)
+		{
+			tell(format!("Couldn't start {program}.\n{e}"));
 		}
 	});
+}
+
+/// Opens a program or file like a double click would. Can take long.
+pub fn start(file: &str, args: &str) -> io::Result<()> {
+	let (file, args) = (wide(file), wide(args));
+	// Not memphis' own folder, that would keep updates from replacing it.
+	let folder = wide(&env::var("USERPROFILE").unwrap_or_default());
+	// SAFETY: every string is NUL-terminated and outlives the call.
+	unsafe {
+		CoInitializeEx(ptr::null(), COINIT_APARTMENTTHREADED as u32);
+		let mut info = SHELLEXECUTEINFOW {
+			cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+			fMask: SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC,
+			lpFile: file.as_ptr(),
+			lpParameters: args.as_ptr(),
+			lpDirectory: folder.as_ptr(),
+			nShow: SW_SHOWNORMAL,
+			..std::mem::zeroed()
+		};
+		let result = match ShellExecuteExW(&mut info) {
+			0 => Err(io::Error::last_os_error()),
+			_ => Ok(()),
+		};
+		CoUninitialize();
+		result
+	}
 }

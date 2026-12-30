@@ -1,6 +1,7 @@
 //! memphis-wm.exe: tiles windows in scrolling columns.
 #![windows_subsystem = "windows"]
 
+mod autostart;
 mod config_file;
 mod events;
 mod hotkeys;
@@ -125,6 +126,9 @@ unsafe fn run(args: &Args) -> bool {
 			app.load_config(window);
 			app.manager.adopt_all();
 		});
+		if args.sign_in {
+			autostart::start_all();
+		}
 
 		message_loop(window);
 		manager::rescue();
