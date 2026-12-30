@@ -11,16 +11,22 @@ use windows::Win32::{
 };
 
 use crate::{
-	CLOCK_TIMER, REST_TIMER, Wm, appbar,
+	CLOCK_TIMER, POPUP_TIMER, REST_TIMER, Wm, appbar,
 	clock::{self, Clock},
 	draw::{AppView, View},
 	icons::{Icons, program},
-	on_bar_message,
+	on_bar_message, popup,
 	status::Watcher,
 };
 
 /// How long the fonts stay loaded after the last change.
 const REST_AFTER_MS: u32 = 3000;
+
+/// How long the volume popup stays after the last change.
+const POPUP_MS: u32 = 1500;
+
+/// Explorer usually takes care of these.
+const SOUND_KEYS: [VIRTUAL_KEY; 3] = [VK_VOLUME_MUTE, VK_VOLUME_DOWN, VK_VOLUME_UP];
 
 /// How much one step of the wheel changes the volume, in percent.
 const VOLUME_STEP: f32 = 2.0;
@@ -41,6 +47,8 @@ pub struct App {
 	clock: Clock,
 	/// Of the wheel, less than a full step.
 	scrolled: f32,
+	/// Shows the volume. Made when it is first needed.
+	popup: Option<Panel>,
 }
 
 /// The bar on one monitor.
@@ -54,21 +62,29 @@ struct Bar {
 	/// Where explorer lets it go, as top and bottom.
 	space: Option<(i32, i32)>,
 	bounds: Rect,
+	/// Of what is drawn, in pixels on the desktop.
+	top: i32,
 	scale: f32,
+}
+
+/// Clicks on it don't take the keyboard from another window.
+fn quiet_panel(class: &str, title: &str) -> Option<Panel> {
+	let panel = Panel::new(class, title, Some(on_bar_message)).ok()?;
+	// SAFETY: our own window.
+	unsafe {
+		let style = GetWindowLongPtrW(panel.window(), GWL_EXSTYLE);
+		SetWindowLongPtrW(
+			panel.window(),
+			GWL_EXSTYLE,
+			style | WS_EX_NOACTIVATE.0 as isize,
+		);
+	}
+	Some(panel)
 }
 
 impl Bar {
 	fn new() -> Option<Self> {
-		let panel = Panel::new("memphis-bar", "Bar", Some(on_bar_message)).ok()?;
-		// SAFETY: our own window.
-		unsafe {
-			let style = GetWindowLongPtrW(panel.window(), GWL_EXSTYLE);
-			SetWindowLongPtrW(
-				panel.window(),
-				GWL_EXSTYLE,
-				style | WS_EX_NOACTIVATE.0 as isize,
-			);
-		}
+		let panel = quiet_panel("memphis-bar", "Bar")?;
 		Some(Self {
 			panel,
 			places: Vec::new(),
@@ -77,6 +93,7 @@ impl Bar {
 			focus: None,
 			space: None,
 			bounds: Rect::default(),
+			top: 0,
 			scale: 1.0,
 		})
 	}
@@ -98,6 +115,19 @@ impl Bar {
 impl App {
 	pub fn new(wm: Wm, window: HWND, as_shell: bool) -> Self {
 		let watcher = Watcher::new(window);
+		if as_shell {
+			for key in SOUND_KEYS {
+				// SAFETY: our own window. Whoever has the key already keeps it.
+				let _ = unsafe {
+					RegisterHotKey(
+						Some(window),
+						key.0.into(),
+						HOT_KEY_MODIFIERS(0),
+						key.0.into(),
+					)
+				};
+			}
+		}
 		Self {
 			wm,
 			window,
@@ -110,6 +140,7 @@ impl App {
 			watcher,
 			clock: clock::now(),
 			scrolled: 0.0,
+			popup: None,
 		}
 	}
 
@@ -227,6 +258,7 @@ impl App {
 			places = view.places(canvas, size.w);
 		});
 		bar.places = places;
+		bar.top = place.1;
 		let controls = (bar.places.iter())
 			.map(|p| {
 				let (id, name, status) = describe(p.target, screen, &apps, &bar.groups);
@@ -396,7 +428,7 @@ impl App {
 				} else {
 					-VOLUME_STEP
 				};
-				self.watcher.change_volume(step);
+				self.change_volume(step);
 				return None;
 			}
 			_ => return None,
@@ -415,7 +447,67 @@ impl App {
 		let steps = self.scrolled.trunc();
 		self.scrolled -= steps;
 		if steps != 0.0 {
-			self.watcher.change_volume(steps * VOLUME_STEP);
+			self.change_volume(steps * VOLUME_STEP);
+		}
+	}
+
+	pub fn sound_key(&mut self, key: VIRTUAL_KEY) {
+		match key {
+			VK_VOLUME_UP => self.change_volume(VOLUME_STEP),
+			VK_VOLUME_DOWN => self.change_volume(-VOLUME_STEP),
+			_ => {
+				self.watcher.toggle_mute();
+				self.show_volume();
+			}
+		}
+	}
+
+	fn change_volume(&mut self, percent: f32) {
+		self.watcher.change_volume(percent);
+		self.show_volume();
+	}
+
+	/// On the monitor in use, unless a fullscreen program covers it.
+	fn show_volume(&mut self) {
+		self.status_changed();
+		let (Some(volume), Some(screen)) = (
+			self.status.volume,
+			self.state.screens.iter().find(|s| s.focused),
+		) else {
+			return;
+		};
+		let Some(bar) = self.bars.get(&screen.id).filter(|b| b.panel.is_shown()) else {
+			return;
+		};
+		if self.popup.is_none() {
+			self.popup = quiet_panel("memphis-popup", "Volume");
+		}
+		let Some(panel) = &mut self.popup else {
+			return;
+		};
+		let width = (popup::SIZE.w * bar.scale) as i32;
+		let place = (
+			screen.bounds.x + (screen.bounds.w - width) / 2,
+			bar.top - ((popup::SIZE.h + popup::GAP) * bar.scale) as i32,
+		);
+		let output = self.watcher.output_name();
+		let _ = panel.show_at(place, popup::SIZE, bar.scale, |canvas| {
+			popup::draw(canvas, &theme(), volume, &output);
+		});
+		let text = match volume.muted {
+			true => "Muted".into(),
+			false => format!("Volume {}%", volume.percent),
+		};
+		access::announce(bar.panel.window(), &text);
+		// SAFETY: a timer on our own window. Setting it again starts it over.
+		unsafe { SetTimer(Some(self.window), POPUP_TIMER, POPUP_MS, None) };
+	}
+
+	pub fn hide_popup(&mut self) {
+		// SAFETY: our own window and timer.
+		let _ = unsafe { KillTimer(Some(self.window), POPUP_TIMER) };
+		if let Some(panel) = &mut self.popup {
+			panel.hide();
 		}
 	}
 
@@ -457,6 +549,10 @@ impl App {
 	}
 
 	pub fn close(self) {
+		if let Some(panel) = &self.popup {
+			// SAFETY: our own window.
+			let _ = unsafe { DestroyWindow(panel.window()) };
+		}
 		for bar in self.bars.into_values() {
 			bar.close();
 		}

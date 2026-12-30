@@ -9,7 +9,7 @@ using System; using System.Runtime.InteropServices; using System.Threading;
 [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class Devices {}
 [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDevices { int a(); int Default(int flow, int role, out IDevice d); }
 [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDevice { int Activate(ref Guid i, int c, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
-[Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IVolume { int a(); int b(); int c(); int d(); int e(); int f(); int Get(out float v); }
+[Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IVolume { int a(); int b(); int c(); int d(); int e(); int f(); int Get(out float v); int g(); int h(); int i(); int j(); int k(); int GetMute(out bool m); }
 public static class M {
 	[DllImport("user32")] static extern bool SystemParametersInfo(int a, int b, int[] r, int f);
 	[DllImport("user32")] static extern bool SetCursorPos(int x, int y);
@@ -19,7 +19,9 @@ public static class M {
 	public static void Click(int x, int y) { Move(x, y); mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); Thread.Sleep(500); }
 	public static void Middle(int x, int y) { Move(x, y); mouse_event(0x20, 0, 0, 0, IntPtr.Zero); mouse_event(0x40, 0, 0, 0, IntPtr.Zero); Thread.Sleep(500); }
 	public static void Wheel(int steps) { mouse_event(0x800, 0, 0, steps * 120, IntPtr.Zero); Thread.Sleep(400); }
-	public static int Volume() { IDevice d; ((IDevices)new Devices()).Default(0, 1, out d); var g = typeof(IVolume).GUID; object o; d.Activate(ref g, 23, IntPtr.Zero, out o); float v; ((IVolume)o).Get(out v); return (int)Math.Round(v * 100); }
+	static IVolume Out() { IDevice d; ((IDevices)new Devices()).Default(0, 1, out d); var g = typeof(IVolume).GUID; object o; d.Activate(ref g, 23, IntPtr.Zero, out o); return (IVolume)o; }
+	public static int Volume() { float v; Out().Get(out v); return (int)Math.Round(v * 100); }
+	public static bool Muted() { bool m; Out().GetMute(out m); return m; }
 }
 '@
 
@@ -111,6 +113,20 @@ Check 'screen readers can use it' {
 	Truly "at $($two.Current.BoundingRectangle)" ($two.Current.BoundingRectangle.Contains((Tab-At 2), $row))
 	$two.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 500; Offscreen 'one'
 	[M]::Click((Tab-At 1), $row)
+}
+function Popup-Is($shown) { Until "popup is not $(if ($shown) { 'shown' } else { 'hidden' })" { [U]::IsWindowVisible([U]::FindWindow('memphis-popup', 'Volume')) -eq $shown } }
+Check 'volume keys' {
+	Open one | Out-Null; $before = [M]::Volume()
+	[U]::Press(0xae); [U]::Press(0xae); Popup-Is $true; Title-Is 'one'
+	$after = [M]::Volume(); [U]::Press(0xaf); [U]::Press(0xaf); $again = [M]::Volume()
+	Truly "$before, $after, $again" ($after -eq $before - 4 -and $again -eq $before)
+	[U]::Press(0xad); Truly 'not muted' ([M]::Muted()); [U]::Press(0xad); Truly 'still muted' (-not [M]::Muted())
+	Popup-Is $false
+}
+Check 'volume keys in fullscreen programs' {
+	Open big full | Out-Null; Bar-Is $false; $before = [M]::Volume()
+	[U]::Press(0xae); Start-Sleep -Milliseconds 200; $after = [M]::Volume(); Popup-Is $false; [U]::Press(0xaf)
+	Truly "from $before to $after" ($after -eq $before - 2)
 }
 Check 'hides for fullscreen programs' {
 	$p = Open big full; Bar-Is $false; $p.Kill(); Bar-Is $true

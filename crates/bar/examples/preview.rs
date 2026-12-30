@@ -4,6 +4,9 @@
 #[allow(dead_code)]
 #[path = "../src/draw.rs"]
 mod draw;
+#[allow(dead_code)]
+#[path = "../src/popup.rs"]
+mod popup;
 
 use memphis_core::{
 	bar::{Battery, HEIGHT, Network, Screen, Status, Target, Volume, Window},
@@ -119,11 +122,24 @@ fn main() -> Result<()> {
 			},
 		),
 	];
+	let volume = |percent, muted| {
+		move |look: &Look| {
+			preview::draw(look, popup::SIZE, |canvas| {
+				popup::draw(canvas, &look.theme, Volume { percent, muted }, "Headphones");
+			})
+		}
+	};
+	let (some, all, none) = (volume(64, false), volume(100, false), volume(64, true));
 	let draws: Vec<_> = scenes
 		.iter()
 		.map(|(name, scene)| (*name, move |look: &Look| show(look, scene)))
 		.collect();
-	let states: Vec<preview::State> = draws.iter().map(|(n, d)| (*n, d as _)).collect();
+	let mut states: Vec<preview::State> = draws.iter().map(|(n, d)| (*n, d as _)).collect();
+	states.extend([
+		("volume", &some as _),
+		("volume-full", &all as _),
+		("volume-muted", &none as _),
+	]);
 	preview::run(&states)
 }
 

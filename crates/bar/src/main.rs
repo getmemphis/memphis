@@ -8,6 +8,7 @@ mod appbar;
 mod clock;
 mod draw;
 mod icons;
+mod popup;
 mod status;
 
 use std::{cell::RefCell, env, process::ExitCode};
@@ -41,6 +42,7 @@ const FOCUS: u32 = WM_APP + 6;
 
 const CLOCK_TIMER: usize = 1;
 const REST_TIMER: usize = 2;
+const POPUP_TIMER: usize = 3;
 
 /// Marks our own texts in WM_COPYDATA, in both directions.
 const TEXT: usize = 0x6d62;
@@ -209,6 +211,12 @@ unsafe extern "system" fn on_message(
 		}
 		WM_TIMER if wparam.0 == REST_TIMER => {
 			with_app(|app| app.rest());
+		}
+		WM_TIMER if wparam.0 == POPUP_TIMER => {
+			with_app(|app| app.hide_popup());
+		}
+		WM_HOTKEY => {
+			with_app(|app| app.sound_key(VIRTUAL_KEY(wparam.0 as u16)));
 		}
 		WM_TIMECHANGE => {
 			with_app(|app| app.tick());

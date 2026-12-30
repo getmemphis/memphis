@@ -115,6 +115,14 @@ impl Theme {
 		}
 	}
 
+	/// The arcs of the volume popup, from the inside out.
+	pub fn rainbow(&self) -> [u32; 5] {
+		match self.plain_icons {
+			true => [self.action; 5],
+			false => [0xffd02e, 0xff6f9f, 0x5fe0c8, 0xffffff, DARK.action],
+		}
+	}
+
 	/// From the four colors of a contrast theme.
 	pub fn contrast(back: u32, text: u32, action: u32, on_action: u32) -> Self {
 		Self {

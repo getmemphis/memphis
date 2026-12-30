@@ -10,6 +10,7 @@ pub mod geometry;
 pub mod launcher;
 pub mod manifest;
 pub mod parking;
+pub mod rainbow;
 mod retry;
 pub mod shell;
 pub mod state;

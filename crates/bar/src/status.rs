@@ -6,12 +6,13 @@ use std::{cell::RefCell, ffi::c_void};
 use memphis_core::bar::{Battery, Network, Status, Volume};
 use windows::{
 	Win32::{
+		Devices::FunctionDiscovery::PKEY_Device_DeviceDesc,
 		Foundation::*,
 		Media::Audio::{Endpoints::*, *},
 		NetworkManagement::{IpHelper::*, Ndis::IfOperStatusUp},
 		Networking::WinSock::AF_UNSPEC,
 		System::{
-			Com::*,
+			Com::{StructuredStorage::PropVariantToStringAlloc, *},
 			Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS},
 		},
 		UI::WindowsAndMessaging::PostMessageW,
@@ -32,6 +33,8 @@ pub struct Watcher {
 /// What plays sound right now.
 struct Output {
 	id: String,
+	/// Like "Headphones".
+	name: String,
 	volume: IAudioEndpointVolume,
 	listener: IAudioEndpointVolumeCallback,
 }
@@ -117,6 +120,22 @@ impl Watcher {
 		}
 	}
 
+	/// What the sound comes out of.
+	pub fn output_name(&self) -> String {
+		let output = self.output.borrow();
+		output.as_ref().map(|o| o.name.clone()).unwrap_or_default()
+	}
+
+	pub fn toggle_mute(&self) {
+		if let Some(output) = self.output.borrow().as_ref() {
+			// SAFETY: plain COM calls.
+			unsafe {
+				let muted = output.volume.GetMute().is_ok_and(|m| m.as_bool());
+				let _ = output.volume.SetMute(!muted, std::ptr::null());
+			}
+		}
+	}
+
 	/// By this many percent. Turning it up also ends mute.
 	pub fn change_volume(&self, percent: f32) {
 		let output = self.output.borrow();
@@ -177,6 +196,7 @@ impl Watcher {
 			volume.RegisterControlChangeNotify(&listener)?;
 			*output = Some(Output {
 				id: name,
+				name: device_name(&device).unwrap_or_default(),
 				volume,
 				listener,
 			});
@@ -213,6 +233,18 @@ fn watch_devices(window: HWND) -> Result<(IMMDeviceEnumerator, IMMNotificationCl
 		let listener: IMMNotificationClient = Listener(window.0 as isize).into();
 		devices.RegisterEndpointNotificationCallback(&listener)?;
 		Ok((devices, listener))
+	}
+}
+
+fn device_name(device: &IMMDevice) -> Result<String> {
+	// SAFETY: plain COM calls. The text is freed after it was copied.
+	unsafe {
+		let store = device.OpenPropertyStore(STGM_READ)?;
+		let value = store.GetValue(&PKEY_Device_DeviceDesc)?;
+		let text = PropVariantToStringAlloc(&value)?;
+		let name = text.to_string().unwrap_or_default();
+		CoTaskMemFree(Some(text.0.cast_const().cast()));
+		Ok(name)
 	}
 }
 
