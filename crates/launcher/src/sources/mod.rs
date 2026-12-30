@@ -65,7 +65,7 @@ pub fn all(window: HWND, wm: Option<HWND>) -> Vec<Box<dyn Source>> {
 		Box::new(apps::Apps::new(window)),
 		Box::new(files::Documents::new(window)),
 		Box::new(run::Run::new(window)),
-		Box::new(power::Power { wm }),
+		Box::new(power::Power::new(wm)),
 	]
 }
 

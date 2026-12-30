@@ -1,4 +1,9 @@
-use memphis_core::launcher::{Entry, Group, Icon, Mode, finder::Finder};
+use memphis_core::{
+	config::LauncherConfig,
+	launcher::{Entry, Group, Icon, Mode, finder::Finder, history::History},
+	shell::{Setting, command_line, setting},
+};
+use memphis_win::shell;
 use windows::{
 	Win32::{
 		Foundation::*,
@@ -12,21 +17,56 @@ use super::Source;
 use crate::open::{Action, How};
 
 pub struct Power {
-	pub wm: Option<HWND>,
+	wm: Option<HWND>,
+	/// As of when the panel opened.
+	is_shell: bool,
+}
+
+impl Power {
+	pub fn new(wm: Option<HWND>) -> Self {
+		Self {
+			wm,
+			is_shell: false,
+		}
+	}
 }
 
 /// Id, name, detail and icon.
-const ALL: [(&str, &str, &str, &str); 6] = [
+const ALL: [(&str, &str, &str, &str); 5] = [
 	("power:lock", "Lock", "", "sign-in"),
 	("power:sleep", "Sleep", "", "sleep"),
 	("power:sign-out", "Sign out", "", "sign-out"),
 	("power:restart", "Restart", "", "restart"),
 	("power:shut-down", "Shut down", "", "power"),
+];
+/// Next to explorer.
+const NEXT_TO: [(&str, &str, &str, &str); 2] = [
 	(
 		"power:desktop",
 		"Back to the Windows desktop",
 		"Closes memphis",
 		"desktop",
+	),
+	(
+		"power:use-shell",
+		"Use memphis as my shell",
+		"Instead of the Windows desktop",
+		"startup",
+	),
+];
+/// While memphis is the shell.
+const INSTEAD: [(&str, &str, &str, &str); 2] = [
+	(
+		"power:desktop",
+		"Back to the Windows desktop",
+		"Until the next sign-in",
+		"desktop",
+	),
+	(
+		"power:stop-shell",
+		"Stop using memphis as my shell",
+		"The Windows desktop is back at the next sign-in",
+		"startup",
 	),
 ];
 
@@ -35,7 +75,13 @@ impl Source for Power {
 		Mode::Power
 	}
 
+	fn opened(&mut self, _: &LauncherConfig, _: &History) {
+		self.is_shell = matches!(current(), Ok((_, Setting::On)));
+	}
+
 	fn find(&mut self, finder: &Finder) -> Vec<Entry> {
+		let rest = if self.is_shell { INSTEAD } else { NEXT_TO };
+		let all: Vec<_> = ALL.into_iter().chain(rest).collect();
 		let entry = |(at, (id, name, detail, icon)): (usize, &(&str, &str, &str, &'static str))| {
 			let found = finder.find(id, name)?;
 			Some(Entry {
@@ -46,10 +92,10 @@ impl Source for Power {
 				group: Group::Apps,
 				matched: found.matched,
 				// In their own order.
-				score: found.score + (ALL.len() - at) as u32,
+				score: found.score + (all.len() - at) as u32,
 			})
 		};
-		ALL.iter().enumerate().filter_map(entry).collect()
+		all.iter().enumerate().filter_map(entry).collect()
 	}
 
 	fn open(&self, id: &str, _: How) -> Option<Action> {
@@ -68,10 +114,53 @@ impl Source for Power {
 			"power:sign-out" => Action::Call("Sign out", || end(EWX_LOGOFF)),
 			"power:restart" => Action::Call("Restart", || end(EWX_REBOOT)),
 			"power:shut-down" => Action::Call("Shut down", || end(EWX_POWEROFF)),
+			"power:use-shell" => Action::Tell(use_shell),
+			"power:stop-shell" => Action::Tell(stop_shell),
 			"power:desktop" => Action::Close(self.wm?),
 			_ => return None,
 		})
 	}
+}
+
+const STARTS: &str = "memphis is your shell from the next sign-in on. Shortcuts use the Win key then, unless you picked another one in config.kdl.
+
+There is no clock, volume or tray yet. To go back, open the launcher and type :stop";
+
+/// The path of memphis.exe, and whether it is the shell.
+fn current() -> std::result::Result<(String, Setting), String> {
+	let exe = shell::memphis_exe().ok_or("Can't find memphis.exe.")?;
+	let exe = exe.to_string_lossy().into_owned();
+	let now = setting(shell::read().as_deref(), &exe);
+	Ok((exe, now))
+}
+
+fn use_shell() -> String {
+	let change = || {
+		let (exe, now) = current()?;
+		if let Setting::Other(other) = now {
+			return Ok(format!(
+				"Another program is already set as your shell:\n{other}\n\nTurn it off there first."
+			));
+		}
+		shell::write(&command_line(&exe)?).map_err(|e| e.to_string())?;
+		Ok(STARTS.to_string())
+	};
+	change().unwrap_or_else(did_not_work)
+}
+
+fn stop_shell() -> String {
+	let change = || {
+		// Someone else's setting is none of our business.
+		if current()?.1 == Setting::On {
+			shell::remove().map_err(|e| e.to_string())?;
+		}
+		Ok("The Windows desktop is back from the next sign-in on.".to_string())
+	};
+	change().unwrap_or_else(did_not_work)
+}
+
+fn did_not_work(reason: String) -> String {
+	format!("That didn't work.\n{reason}")
 }
 
 fn end(how: EXIT_WINDOWS_FLAGS) -> Result<()> {

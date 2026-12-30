@@ -34,6 +34,8 @@ pub enum Action {
 	Show(String),
 	/// With what it is called, for messages.
 	Call(&'static str, fn() -> Result<()>),
+	/// Does something and tells how it went.
+	Tell(fn() -> String),
 	/// Closes the window of memphis-wm.exe.
 	Close(HWND),
 }
@@ -45,6 +47,7 @@ impl Action {
 			Self::Close(window) => unsafe {
 				let _ = PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0));
 			},
+			Self::Tell(act) => in_background(move || Some(act())),
 			Self::Call(name, call) => in_background(move || {
 				let e = call().err()?;
 				Some(format!(

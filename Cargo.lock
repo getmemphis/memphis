@@ -196,6 +196,7 @@ version = "0.3.0"
 dependencies = [
  "memphis-core",
  "memphis-ui",
+ "memphis-win",
  "windows",
  "windows-core",
 ]

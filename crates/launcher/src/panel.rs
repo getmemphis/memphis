@@ -437,6 +437,7 @@ fn tile(name: &str) -> Option<Tile> {
 		"sign-out",
 		"restart",
 		"power",
-		"desktop"
+		"desktop",
+		"startup"
 	))
 }
