@@ -232,14 +232,14 @@ Check 'files missing share is no problem' {
 	With-Folder '\\10.0.2.77\share' { foreach ($i in 1..3) { Finds 'qqn' 'qqnote.txt'; Close-Panel }; Open-Panel; Enter-Text 'qqzz'; Start-Sleep 1; Truly "help: $(Help)" ((Help) -eq 'Searching'); $n = (Get-Process memphis-launcher).Threads.Count; Truly "$n threads" ($n -lt 25) }
 }
 Check 'files are there after opening twice quickly' {
-	With-Folder $many { foreach ($i in 1..5) { [U]::PostMessage((Window), $toggleMessage, [U]::MonitorFromWindow([IntPtr]::Zero, 1), [IntPtr]::Zero) | Out-Null }; Panel-Is $true; Enter-Text 'holiday 49 99'; Until "finds $(Items)" { @(Items)[0] -like 'holiday picture 49 99*' } }
+	With-Folder $many { foreach ($i in 1..5) { [U]::Press($Alt, (Letter D)) }; Panel-Is $true; Focused Launcher; Enter-Text 'holiday 49 99'; Until "finds $(Items)" { @(Items)[0] -like 'holiday picture 49 99*' } }
 
 }
 Check 'files runs commands' {
-	Remove-Item "$env:TEMP\ran" -EA 0; Open-Panel; Enter-Text '>cmd /c mkdir %temp%\ran'; Until "finds $(Items)" { @(Items).Count -eq 2 }; Truly "finds $(Items), $(Detail 'cmd')" ((Items)[0] -eq 'cmd' -and (Detail 'cmd') -eq 'Windows Command Processor'); [U]::Press($Enter); Until 'did not run' { Test-Path "$env:TEMP\ran" }; Remove-Item "$env:TEMP\ran"
+	Remove-Item "$env:TEMP\ran" -EA 0; Open-Panel; Focused Launcher; Enter-Text '>cmd /c mkdir %temp%\ran'; Until "finds $(Items)" { @(Items).Count -eq 2 }; Truly "finds $(Items), $(Detail 'cmd')" ((Items)[0] -eq 'cmd' -and (Detail 'cmd') -eq 'Windows Command Processor'); [U]::Press($Enter); Until 'did not run' { Test-Path "$env:TEMP\ran" }; Remove-Item "$env:TEMP\ran"
 	Open-Panel; Enter-Text '>%temp%\testwin.exe typed normal 600'; Truly "finds $(Items)" (@(Items).Count -eq 1); [U]::Press($Enter); Has-Window typed
 	Open-Panel; Enter-Text '>qqnothing'; [U]::Press($Enter); Focused memphis; $said = [U]::Message(); [U]::Press($Esc); Truly "says $said" ($said -like "Couldn't start qqnothing.*")
-	Truly 'commands are in the history' (-not (Select-String -Quiet -SimpleMatch 'mkdir' $history))
+	Truly 'commands are in the history' (-not (Select-String -Quiet -SimpleMatch 'mkdir' $history -EA 0))
 }
 if ('files' -like $Only.Split(' ')[0]) { Get-Process testwin -EA 0 | Stop-Process; Remove-Item "$menu\Wobbly Game.url" }
 

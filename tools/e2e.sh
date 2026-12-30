@@ -105,7 +105,18 @@ start
 wait_until "0.2.0 is current" is current 0.2.0
 wait_until "the second check is done" has update.log "up to date"
 stop
+[[ -s $app/versions/0.2.0/memphis-launcher.exe ]] || fail "the launcher is missing"
 echo "ok: updates on the next start"
+
+launcher=$app/versions/0.2.0/memphis-launcher.exe
+mv "$launcher" "$work/launcher"
+start
+wait_until "the window opens" window_open
+wait_until "the check is done" has update.log "up to date"
+stop
+is current 0.2.0 && [[ -z $(state bad) ]] || fail "0.2.0 counts as broken"
+mv "$work/launcher" "$launcher"
+echo "ok: works without the launcher"
 
 MEMPHIS_TEST_CRASH=1 publish 0.3.0 good
 updater=$app/versions/0.2.0/memphis-update.exe
