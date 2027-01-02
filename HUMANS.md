@@ -85,7 +85,7 @@ things a vm can't show are in [docs/TESTS.md](docs/TESTS.md).
 - **`APP` in the wm:** windows can call back in the middle of a change. go through `with_app`, and do slow things on another thread.
 - **no explorer means less windows:** the settings app doesn't open, and autostart, the wallpaper and brightness popups are ours to do.
 - **games:** never inject into other programs, resize fullscreen games or update while something runs.
-- **memory:** 10 MiB private per program. the launcher is over it, at 11.7 MB on the laptop.
+- **memory:** 10 MiB private per program, 25 MiB for the launcher. it settles around 16 MiB on the laptop, mostly from listing your apps.
 
 ## releasing
 

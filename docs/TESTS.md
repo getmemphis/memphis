@@ -14,11 +14,11 @@ before you start: keep a second way in (another account, or a usb stick with win
 
 ## games
 
-- [ ] a fullscreen game starts, stays fullscreen and keeps its frame rate
-- [ ] the same for a borderless one
+- [x] a fullscreen game starts, stays fullscreen and keeps its frame rate
+- [x] the same for a borderless one
 - [ ] games with anti-cheat start and don't complain
-- [ ] alt+tab out of a game and back
-- [ ] the bar and popups stay out of the way while playing
+- [x] alt+tab out of a game and back
+- [x] the bar and popups stay out of the way while playing
 
 ## screens
 
@@ -31,7 +31,7 @@ before you start: keep a second way in (another account, or a usb stick with win
 ## sound
 
 - [ ] switching between speakers and headphones in quick settings
-- [ ] volume keys and their popup with a real keyboard or headset
+- [x] volume keys and their popup with a real keyboard or headset
 - [ ] play, pause and skip keys with memphis as the shell
 
 ## laptop things
