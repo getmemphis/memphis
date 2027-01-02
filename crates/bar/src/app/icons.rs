@@ -50,6 +50,8 @@ pub(super) struct Held {
 	to: Option<Side>,
 	/// The grid opened only for this.
 	opened: bool,
+	/// With Escape, and the button is still down.
+	cancelled: bool,
 }
 
 /// Where a dragged icon can go.
@@ -88,6 +90,7 @@ impl App {
 			Request::Remove(_) | Request::Version(..) => (String::new(), None),
 		};
 		let file = path.rsplit('\\').next().unwrap_or_default();
+		let gone = self.forget_closed();
 		let before = self.seen_from_bar();
 		let slot = match self.tray.apply(request, file) {
 			Applied::Refused => return false,
@@ -103,8 +106,10 @@ impl App {
 				slot
 			}
 		};
-		let on_bar = self.bars.values().any(|bar| bar.kept.contains(&slot));
-		if on_bar || before != self.seen_from_bar() {
+		// It belongs there, or still is.
+		let on_bar = self.tray.split(&self.kept).0.contains(&slot)
+			|| self.bars.values().any(|bar| bar.kept.contains(&slot));
+		if gone || on_bar || before != self.seen_from_bar() {
 			self.draw_all();
 		} else if self.grid.is_some() {
 			self.draw_grid();
@@ -255,7 +260,7 @@ impl App {
 		}
 		if self.held.is_some() {
 			if escape_pressed() {
-				self.let_go();
+				self.cancel_drag();
 			}
 			return;
 		}
@@ -461,6 +466,7 @@ impl App {
 			dragged: None,
 			to: None,
 			opened: false,
+			cancelled: false,
 		});
 		// SAFETY: our own window. It hears about the mouse everywhere now.
 		unsafe { SetCapture(window) };
@@ -487,6 +493,9 @@ impl App {
 		let Some(held) = &mut self.held else {
 			return false;
 		};
+		if held.cancelled {
+			return true;
+		}
 		let away = (x - held.from.0).abs().max((y - held.from.1).abs());
 		let near = self.bars.iter().find(|(_, bar)| bar.covers(held.from));
 		let Some((monitor, scale)) = near.map(|(id, bar)| (*id, bar.scale)) else {
@@ -560,6 +569,10 @@ impl App {
 		};
 		// SAFETY: always works.
 		let _ = unsafe { ReleaseCapture() };
+		if held.cancelled {
+			forget_keys();
+			return true;
+		}
 		if held.dragged.is_none() {
 			self.click_icon(held.slot, Click::Left, cursor());
 			return true;
@@ -580,7 +593,20 @@ impl App {
 		true
 	}
 
-	/// Something else needs the mouse, or it was Escape.
+	/// Letting go of the button afterwards does nothing.
+	fn cancel_drag(&mut self) {
+		if let Some(mut held) = self.held.take_if(|held| held.dragged.is_some()) {
+			self.stop_dragging(&held);
+			(held.to, held.cancelled) = (None, true);
+			if let Some(panel) = held.dragged.take() {
+				// SAFETY: our own window.
+				let _ = unsafe { DestroyWindow(panel.window()) };
+			}
+			self.held = Some(held);
+		}
+	}
+
+	/// Something else needs the mouse.
 	pub fn let_go(&mut self) {
 		if let Some(held) = self.held.take()
 			&& held.dragged.is_some()

@@ -6,6 +6,9 @@ param([string]$Wm, [string]$Only = '*')
 $keptFile = "$env:APPDATA\memphis\tray"; $keptBefore = Get-Content $keptFile -Raw -EA 0
 Remove-Item $keptFile -EA 0
 
+# Windows has an icon of its own, which comes back at the next sign-in.
+Stop-Process -Name SecurityHealthSystray -Force -EA 0
+
 # Already runs when memphis starts.
 $early = if ('tray: an app that was already running shows up' -like $Only) { Open-Tray }
 . "$PSScriptRoot\as-shell.ps1"
@@ -47,8 +50,8 @@ Check 'tray: pointing at an icon says what it is' {
 }
 Check 'tray: hidden icons stay hidden' { Open-Tray 0 2 hidden | Out-Null; Arrow-Is $false }
 Check 'tray: the icon of a killed app goes away' {
-	$a = Open-Tray 0 1; Open-Tray 0 2 | Out-Null; Open-Grid; Truly "grid is $(Icons)" ((Icons) -eq '128x52')
-	$a.Kill(); Until "grid is $(Icons)" { (Icons) -eq '90x52' } 20
+	$first = Open-Tray 0 1; Open-Tray 0 2 | Out-Null; Open-Grid; Truly "grid is $(Icons)" ((Icons) -eq '128x52')
+	$first.Kill(); Until "grid is $(Icons)" { (Icons) -eq '90x52' } 20
 }
 Check 'tray: icons come back once after a bar crash' {
 	Open-Tray 4 2 | Out-Null; Stop-Process -Name memphis-bar -Force; Start-Sleep 1; Bar-Is $true
@@ -82,6 +85,13 @@ function Kept { @(Controls | ? { $_.Current.AutomationId -like 'tray-*' }) }
 function Kept-Is($count) { Until "$((Kept).Count) icons are on the bar, not $count" { (Kept).Count -eq $count } 20 }
 function Kept-At($n) { $r = (Kept)[$n].Current.BoundingRectangle; [int]($r.X + $r.Width / 2) }
 function Dragged { [U]::IsWindowVisible([U]::FindWindow('memphis-dragged', 'Dragged icon')) }
+# The wm gives up on a bar that crashes often, so this drags instead of writing
+# the file.
+function Keep-It {
+	Open-Tray 0 1 | Out-Null
+	if (-not (Kept)) { Open-Grid; $x, $y = Icon-At 0; [M]::Drag($x, $y, (Arrow) + 30, $row); [M]::Up() }
+	Kept-Is 1; Close-All
+}
 Check 'tray: dragging onto the bar keeps it, also after a restart' {
 	Open-Tray 0 1 | Out-Null; Open-Grid; $x, $y = Icon-At 0
 	[M]::Drag($x, $y, (Arrow) + 30, $row); Truly 'nothing is dragged' (Dragged); [M]::Up(); Truly 'still dragged' (-not (Dragged))
@@ -90,7 +100,14 @@ Check 'tray: dragging onto the bar keeps it, also after a restart' {
 	Stop-Process -Name memphis-bar -Force; Start-Sleep 1; Bar-Is $true; Kept-Is 1
 	[M]::Click((Kept-At 0), $row); Tray-Says '1 201,1 202'
 }
+Check 'tray: a kept app goes to the bar when it starts, with others there' {
+	Keep-It
+	$other = "$env:TEMP\trayother.exe"; Copy-Item $trayExe $other -Force
+	$p = Start-Process $other 0, 1, plain, "`"$env:TEMP\trayother.txt`"" -PassThru; $script:opened += $p
+	Arrow-Is $true; Kept-Is 0; Open-Tray 0 1 | Out-Null; Kept-Is 1; Arrow-Is $true
+}
 Check 'tray: dragging back removes it' {
+	Keep-It
 	Open-Tray 0 1 | Out-Null; Kept-Is 1; $x = Kept-At 0
 	[M]::Move($x, $row); [M]::Down(); [M]::Move($x - 30, $row); [M]::Move($x - 40, $row - 20); Grid-Is $true; $to = Icon-At 0
 	[M]::Move($to[0], $to[1]); [M]::Up(); Kept-Is 0; Arrow-Is $true; Grid-Is $false
