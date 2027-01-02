@@ -1,37 +1,41 @@
-use std::path::Path;
+use std::{path::Path, ptr};
 
 use windows::{
 	Win32::Storage::FileSystem::*,
-	core::{HSTRING, w},
+	core::{HSTRING, PCWSTR, w},
 };
 
 /// What a program calls itself, if it does.
 pub fn program_name(path: &Path) -> Option<String> {
 	let path = HSTRING::from(path);
-	let read = || {
-		// SAFETY: the pointers `VerQueryValueW` gives are into `info`, with
-		// the length it says.
-		unsafe {
-			let size = GetFileVersionInfoSizeW(&path, None);
-			let mut info = vec![0u8; size as usize];
-			GetFileVersionInfoW(&path, None, size, info.as_mut_ptr().cast()).ok()?;
-			let (mut start, mut length) = (std::ptr::null_mut(), 0);
-			let query = w!(r"\VarFileInfo\Translation");
-			let found = VerQueryValueW(info.as_ptr().cast(), query, &mut start, &mut length);
-			if !found.as_bool() || start.is_null() || length < 4 {
-				return None;
-			}
-			let [language, page] = start.cast::<[u16; 2]>().read_unaligned();
-			let query = format!(r"\StringFileInfo\{language:04x}{page:04x}\FileDescription");
-			let query = HSTRING::from(query);
-			let found = VerQueryValueW(info.as_ptr().cast(), &query, &mut start, &mut length);
-			if !found.as_bool() || start.is_null() {
-				return None;
-			}
-			let text = std::slice::from_raw_parts(start.cast::<u16>(), length as usize);
-			let end = text.iter().position(|c| *c == 0).unwrap_or(text.len());
-			Some(String::from_utf16_lossy(&text[..end]).trim().to_string())
-		}
-	};
-	read().filter(|name| !name.is_empty())
+	// SAFETY: always works.
+	let size = unsafe { GetFileVersionInfoSizeW(&path, None) };
+	let mut info = vec![0u8; size as usize];
+	// SAFETY: `info` has the size it is told.
+	unsafe { GetFileVersionInfoW(&path, None, size, info.as_mut_ptr().cast()) }.ok()?;
+
+	let (languages, _) = value(&info, w!(r"\VarFileInfo\Translation"))?;
+	let [language, page] = *languages.as_chunks().0.first_chunk()?;
+	let (language, page) = (u16::from_le_bytes(language), u16::from_le_bytes(page));
+	let query = HSTRING::from(format!(
+		r"\StringFileInfo\{language:04x}{page:04x}\FileDescription"
+	));
+	let (text, length) = value(&info, PCWSTR(query.as_ptr()))?;
+	let units: Vec<u16> = (text.as_chunks().0.iter().take(length))
+		.map(|unit| u16::from_le_bytes(*unit))
+		.take_while(|unit| *unit != 0)
+		.collect();
+	let name = String::from_utf16_lossy(&units).trim().to_string();
+	(!name.is_empty()).then_some(name)
+}
+
+/// Everything in `info` from a value on, and how long that says it is. The
+/// length comes from the program's file, so it can be wrong.
+fn value(info: &[u8], query: PCWSTR) -> Option<(&[u8], usize)> {
+	let (mut start, mut length) = (ptr::null_mut(), 0);
+	// SAFETY: `info` is from `GetFileVersionInfoW`, the rest are locals.
+	let found = unsafe { VerQueryValueW(info.as_ptr().cast(), query, &mut start, &mut length) };
+	let at = start.addr().checked_sub(info.as_ptr().addr())?;
+	let rest = info.get(at..).filter(|_| found.as_bool())?;
+	Some((rest, length as usize))
 }
