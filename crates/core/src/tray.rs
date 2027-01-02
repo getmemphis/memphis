@@ -174,7 +174,10 @@ impl Tray {
 		match request {
 			Request::Version(_, version) => icon.version = version,
 			Request::Add(change) | Request::Modify(change) => {
-				icon.id = id;
+				// With a guid, apps may leave out the rest.
+				if id.window != 0 {
+					icon.id = id;
+				}
 				icon.callback = change.callback.unwrap_or(icon.callback);
 				icon.tip = change.tip.unwrap_or_else(|| std::mem::take(&mut icon.tip));
 				icon.hidden = change.hidden.unwrap_or(icon.hidden);
@@ -674,6 +677,20 @@ mod tests {
 			tray.apply(Request::Modify(plain(id(2, 7))), "a.exe"),
 			Applied::Refused
 		);
+	}
+
+	#[test]
+	fn a_guid_alone_is_enough_to_change_an_icon() {
+		let mut tray = Tray::default();
+		let guid = Some([1; 16]);
+		let whole = IconId { guid, ..id(1, 7) };
+		let at = slot(tray.apply(Request::Add(plain(whole)), "a.exe"));
+		let mut change = plain(IconId { guid, ..id(0, 0) });
+		change.notice = true;
+		assert_eq!(slot(tray.apply(Request::Modify(change), "")), at);
+		assert_eq!(tray.get(at).unwrap().id, whole);
+		assert!(tray.get(at).unwrap().dot);
+		assert!(tray.retain(|window| window == 1).is_empty());
 	}
 
 	#[test]

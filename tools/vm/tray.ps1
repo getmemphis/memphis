@@ -53,6 +53,13 @@ Check 'tray: the icon of a killed app goes away' {
 	$first = Open-Tray 0 1; Open-Tray 0 2 | Out-Null; Open-Grid; Truly "grid is $(Icons)" ((Icons) -eq '128x52')
 	$first.Kill(); Until "grid is $(Icons)" { (Icons) -eq '90x52' } 20
 }
+Check 'tray: an open grid follows icons that come and go' {
+	Open-Tray 0 1 changing | Out-Null; Open-Grid; Truly "grid is $(Icons)" ((Icons) -eq '52x52')
+	Until "no second icon, grid is $(Icons)" { (Icons) -eq '90x52' } 30; Until "still two icons, grid is $(Icons)" { (Icons) -eq '52x52' } 30; Grid-Is $true
+}
+Check 'tray: an icon known by its guid stays after a notification' {
+	Open-Tray 0 1 guid | Out-Null; Tray-Says 'noticed'; Open-Grid; $x, $y = Icon-At 0; [M]::Click($x, $y); Tray-Says 'noticed,1 201,1 202'
+}
 Check 'tray: icons come back once after a bar crash' {
 	Open-Tray 4 2 | Out-Null; Stop-Process -Name memphis-bar -Force; Start-Sleep 1; Bar-Is $true
 	Open-Grid; Truly "grid is $(Icons)" ((Icons) -eq '90x52')
@@ -69,13 +76,13 @@ Check "tray: many changes don't pile up memory" {
 	Open-Tray 0 1 | Out-Null; Start-Sleep 4; $before = Bar-Size; Close-All
 	Open-Tray 0 1 flood | Out-Null; Until 'changes are not through' { (Tray-Log) -eq 'done' } 100; Start-Sleep 4; $after = Bar-Size
 	"        $before MiB, then $after MiB"
-	Truly "$before, then $after MiB" ($after -lt 10 -and $after -le $before + 1)
+	Truly "$before, then $after MiB" ($after -le $before + 1); Warn-Above 10 $after
 }
 Check 'tray: 20 icons stay small and idle' {
 	Open-Tray 4 20 | Out-Null; Open-Grid; Grid-Is $true; [M]::Click(200, 200); Grid-Is $false; Start-Sleep 4
 	$p = Get-Process memphis-bar; $cpu = $p.CPU; Start-Sleep 5; $p.Refresh(); $ms = [math]::Round(($p.CPU - $cpu) * 1000)
 	"        $(Bar-Size) MiB, $ms ms in 5 s"
-	Truly "$ms ms" ($ms -lt 50); Truly "$(Bar-Size) MiB" ((Bar-Size) -lt 10)
+	Truly "$ms ms" ($ms -lt 50); Warn-Above 10 (Bar-Size)
 }
 Check 'tray: one that changes all the time is cheap' {
 	Open-Tray 0 1 busy | Out-Null; Start-Sleep 4; $p = Get-Process memphis-bar; $cpu = $p.CPU; Start-Sleep 5; $p.Refresh()

@@ -92,6 +92,7 @@ impl App {
 		let file = path.rsplit('\\').next().unwrap_or_default();
 		let gone = self.forget_closed();
 		let before = self.seen_from_bar();
+		let shown = self.shown();
 		let slot = match self.tray.apply(request, file) {
 			Applied::Refused => return false,
 			Applied::Removed(slot) => {
@@ -109,7 +110,8 @@ impl App {
 		// It belongs there, or still is.
 		let on_bar = self.tray.split(&self.kept).0.contains(&slot)
 			|| self.bars.values().any(|bar| bar.kept.contains(&slot));
-		if gone || on_bar || before != self.seen_from_bar() {
+		let moved = self.grid.is_some() && shown != self.shown();
+		if gone || on_bar || moved || before != self.seen_from_bar() {
 			self.draw_all();
 		} else if self.grid.is_some() {
 			self.draw_grid();
@@ -118,6 +120,11 @@ impl App {
 			self.label_hovered();
 		}
 		true
+	}
+
+	/// Slots of all icons that aren't hidden.
+	fn shown(&self) -> Vec<u32> {
+		self.tray.icons().map(|icon| icon.slot).collect()
 	}
 
 	/// Whether there are icons, and a dot.
