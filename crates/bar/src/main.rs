@@ -286,6 +286,12 @@ pub unsafe extern "system" fn on_bar_message(
 		WM_MOUSELEAVE => {
 			with_app(|app| app.mouse_left(window));
 		}
+		WM_LBUTTONDOWN => {
+			with_app(|app| app.mouse_down(window, x));
+		}
+		WM_CAPTURECHANGED => {
+			with_app(|app| app.let_go());
+		}
 		WM_LBUTTONUP => {
 			if let Some(command) = with_app(|app| app.clicked(window, x)).flatten() {
 				tell_wm(command);
@@ -355,6 +361,14 @@ pub unsafe extern "system" fn on_grid_message(
 		}
 		WM_MOUSELEAVE => {
 			with_app(|app| app.grid_left());
+			return LRESULT(0);
+		}
+		WM_LBUTTONDOWN => {
+			with_app(|app| app.grid_down(window, x, y));
+			return LRESULT(0);
+		}
+		WM_CAPTURECHANGED => {
+			with_app(|app| app.let_go());
 			return LRESULT(0);
 		}
 		WM_CLOSE => return LRESULT(0),

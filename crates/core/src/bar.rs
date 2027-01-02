@@ -388,6 +388,26 @@ pub fn places(
 	places
 }
 
+/// Before which of the kept icons something dropped at `x` goes, and where that
+/// is. Needs the arrow or a kept icon.
+pub fn gap(places: &[Place], x: f32) -> Option<(usize, f32)> {
+	/// Half of what is between two icons.
+	const HALF: f32 = 2.0;
+	let kept = || {
+		places
+			.iter()
+			.filter(|p| matches!(p.target, Target::Kept(_)))
+	};
+	let at = kept().filter(|p| p.x + p.w / 2.0 < x).count();
+	let last = places
+		.iter()
+		.rfind(|p| matches!(p.target, Target::Kept(_) | Target::Arrow))?;
+	let middle = kept()
+		.nth(at)
+		.map_or(last.right() + HALF, |next| next.x - HALF);
+	Some((at, middle))
+}
+
 /// The scaling for a bar on a monitor this wide, with the text size from
 /// Windows' settings. Bigger only as long as everything still fits.
 pub fn scaled_dpi(dpi: u32, text_percent: u32, width: i32) -> u32 {
@@ -531,6 +551,22 @@ mod tests {
 		assert_eq!(first.x - arrow.right(), 4.0);
 		assert_eq!(second.x - first.right(), 4.0);
 		assert_eq!(status.x - second.right(), 12.0);
+	}
+
+	#[test]
+	fn a_dropped_icon_goes_into_the_closest_gap() {
+		let all = places(1256.0, &[1], 2, (true, 2), 118.0, 85.0);
+		let x = |target| all.iter().find(|p| p.target == target).unwrap().x;
+		let (first, second) = (x(Target::Kept(0)), x(Target::Kept(1)));
+		assert_eq!(gap(&all, 0.0), Some((0, first - 2.0)));
+		assert_eq!(gap(&all, first + 15.0), Some((0, first - 2.0)));
+		assert_eq!(gap(&all, first + 17.0), Some((1, second - 2.0)));
+		assert_eq!(gap(&all, 9999.0), Some((2, second + 34.0)));
+		let empty = places(1256.0, &[1], 2, (true, 0), 118.0, 85.0);
+		let arrow = empty.iter().find(|p| p.target == Target::Arrow).unwrap();
+		assert_eq!(gap(&empty, 500.0), Some((0, arrow.right() + 2.0)));
+		let none = places(1256.0, &[1], 2, (false, 0), 118.0, 85.0);
+		assert_eq!(gap(&none, 500.0), None);
 	}
 
 	#[test]

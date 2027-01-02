@@ -19,6 +19,9 @@ public static class M {
 	public static void Click(int x, int y) { Move(x, y); mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); Thread.Sleep(500); }
 	public static void Middle(int x, int y) { Move(x, y); mouse_event(0x20, 0, 0, 0, IntPtr.Zero); mouse_event(0x40, 0, 0, 0, IntPtr.Zero); Thread.Sleep(500); }
 	public static void Right() { mouse_event(8, 0, 0, 0, IntPtr.Zero); mouse_event(16, 0, 0, 0, IntPtr.Zero); }
+	public static void Down() { mouse_event(2, 0, 0, 0, IntPtr.Zero); Thread.Sleep(80); }
+	public static void Up() { mouse_event(4, 0, 0, 0, IntPtr.Zero); Thread.Sleep(400); }
+	public static void Drag(int x, int y, int tox, int toy) { Move(x, y); Down(); for (int i = 1; i <= 8; i++) { SetCursorPos(x + (tox - x) * i / 8, y + (toy - y) * i / 8); mouse_event(1, 0, 0, 0, IntPtr.Zero); Thread.Sleep(30); } }
 	struct CD { public IntPtr what; public int n; public IntPtr p; }
 	[DllImport("user32", EntryPoint = "SendMessageW")] static extern IntPtr SendData(IntPtr w, int m, IntPtr a, ref CD d);
 	/// Sends this many bytes that mean nothing.

@@ -8,7 +8,7 @@ use std::{
 use memphis_core::{
 	bar::{self, App as Group, Command, HEIGHT, MARGIN, Place, Screen, State, Status, Tab, Target},
 	geometry::{Rect, WindowId},
-	tray::{Applied, Click, Grid, Request, Tray},
+	tray::{Applied, Click, Grid, Kept, Request, Tray},
 };
 use memphis_ui::sound::{Effect, play};
 use memphis_ui::{Panel, Size, access, theme};
@@ -69,11 +69,14 @@ pub struct App {
 	/// Only as the shell, explorer has its own.
 	_receiver: Option<Receiver>,
 	tray: Tray,
+	kept: Kept,
 	/// Of every icon, by its slot.
 	looks: HashMap<u32, Look>,
 	grid: Option<icons::Open>,
 	/// The text about an icon, and which one it is about.
 	label: Option<(Panel, Option<u32>)>,
+	/// The icon below a pressed mouse button.
+	held: Option<icons::Held>,
 	/// To tell double clicks.
 	last_click: Option<(u32, Instant)>,
 }
@@ -135,6 +138,18 @@ impl Bar {
 		self.bounds.x + (MARGIN as f32 * self.scale) as i32
 	}
 
+	/// Whether this is on its monitor.
+	fn covers(&self, (x, y): (i32, i32)) -> bool {
+		let bounds = self.bounds;
+		self.panel.is_shown()
+			&& (bounds.x..bounds.right()).contains(&x)
+			&& (bounds.y..bounds.bottom()).contains(&y)
+	}
+
+	fn is_at(&self, y: i32) -> bool {
+		(self.top..self.top + (HEIGHT as f32 * self.scale) as i32).contains(&y)
+	}
+
 	fn target(&self, x: i32) -> Option<Target> {
 		bar::target(&self.places, x as f32 / self.scale)
 	}
@@ -185,9 +200,11 @@ impl App {
 				.then(|| Receiver::new(Some(on_tray_message)))
 				.flatten(),
 			tray: Tray::default(),
+			kept: icons::read_kept(),
 			looks: HashMap::new(),
 			grid: None,
 			label: None,
+			held: None,
 			last_click: None,
 		}
 	}
@@ -252,7 +269,11 @@ impl App {
 		if has_grid && self.state.screens[at].covered {
 			self.drop_grid();
 		}
-		let (kept, others) = self.sides();
+		let (kept, others) = self.tray.split(&self.kept);
+		let away = self.dragged();
+		// To drag one back, even if it was the last one.
+		let more = !others.is_empty() || away.is_some();
+		let drop_at = self.drop_gap(id);
 		let screen = &self.state.screens[at];
 		let bar = match self.bars.entry(screen.id) {
 			std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
@@ -298,15 +319,16 @@ impl App {
 				focused: group.is_focused(),
 			})
 			.collect();
-		let icons = views(&self.looks, &bar.kept);
+		let icons = views(&self.looks, &bar.kept, away);
 		let view = View {
 			theme: theme(),
 			screen,
 			apps: &apps,
 			tray: TrayView {
 				kept: &icons,
-				more: !bar.others.is_empty(),
+				more,
 				open: has_grid,
+				gap: drop_at,
 				scale,
 			},
 			status: self.status,
@@ -408,6 +430,9 @@ impl App {
 	}
 
 	pub fn mouse_moved(&mut self, window: HWND, x: i32) {
+		if self.drag() {
+			return;
+		}
 		let Some((at, bar)) = self.find(window) else {
 			return;
 		};
@@ -432,8 +457,24 @@ impl App {
 		}
 	}
 
+	pub fn mouse_down(&mut self, window: HWND, x: i32) {
+		if let Some((_, bar)) = self.find(window)
+			&& let Some(Target::Kept(at)) = bar.target(x)
+			&& let Some(slot) = bar.kept.get(at).copied()
+		{
+			self.hold(window, slot);
+		}
+	}
+
 	pub fn clicked(&mut self, window: HWND, x: i32) -> Option<Command> {
+		if self.release() {
+			return None;
+		}
 		let target = self.find(window)?.1.target(x)?;
+		// The button went down elsewhere, or it was dragged.
+		if let Target::Kept(_) = target {
+			return None;
+		}
 		self.press(window, target)
 	}
 
@@ -736,7 +777,7 @@ impl App {
 	}
 }
 
-fn views<'a>(looks: &'a HashMap<u32, Look>, slots: &[u32]) -> Vec<IconView<'a>> {
+fn views<'a>(looks: &'a HashMap<u32, Look>, slots: &[u32], away: Option<u32>) -> Vec<IconView<'a>> {
 	(slots.iter())
 		.map(|slot| {
 			let look = looks.get(slot);
@@ -744,6 +785,7 @@ fn views<'a>(looks: &'a HashMap<u32, Look>, slots: &[u32]) -> Vec<IconView<'a>> 
 				// Only needed without a picture, and slow.
 				name: (look.filter(|l| l.image.is_none())).map_or("", Look::name),
 				image: look.and_then(|l| l.image.as_ref()),
+				away: away == Some(*slot),
 			}
 		})
 		.collect()

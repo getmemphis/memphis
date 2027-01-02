@@ -3,6 +3,9 @@ param([string]$Wm, [string]$Only = '*')
 . "$PSScriptRoot\common.ps1"
 . "$PSScriptRoot\trayapp.ps1"
 
+$keptFile = "$env:APPDATA\memphis\tray"; $keptBefore = Get-Content $keptFile -Raw -EA 0
+Remove-Item $keptFile -EA 0
+
 # Already runs when memphis starts.
 $early = if ('tray: an app that was already running shows up' -like $Only) { Open-Tray }
 . "$PSScriptRoot\as-shell.ps1"
@@ -75,4 +78,30 @@ Check 'tray: one that changes all the time is cheap' {
 	Open-Tray 0 1 busy | Out-Null; Start-Sleep 4; $p = Get-Process memphis-bar; $cpu = $p.CPU; Start-Sleep 5; $p.Refresh()
 	$ms = [math]::Round(($p.CPU - $cpu) * 1000); "        $ms ms in 5 s"; Truly "$ms ms" ($ms -lt 250)
 }
+function Kept { @(Controls | ? { $_.Current.AutomationId -like 'tray-*' }) }
+function Kept-Is($count) { Until "$((Kept).Count) icons are on the bar, not $count" { (Kept).Count -eq $count } 20 }
+function Kept-At($n) { $r = (Kept)[$n].Current.BoundingRectangle; [int]($r.X + $r.Width / 2) }
+function Dragged { [U]::IsWindowVisible([U]::FindWindow('memphis-dragged', 'Dragged icon')) }
+Check 'tray: dragging onto the bar keeps it, also after a restart' {
+	Open-Tray 0 1 | Out-Null; Open-Grid; $x, $y = Icon-At 0
+	[M]::Drag($x, $y, (Arrow) + 30, $row); Truly 'nothing is dragged' (Dragged); [M]::Up(); Truly 'still dragged' (-not (Dragged))
+	Kept-Is 1; Arrow-Is $false; Grid-Is $false
+	Truly "saved [$(Get-Content $keptFile -EA 0)]" ((Get-Content $keptFile) -eq 'trayapp.exe'); Truly "it heard $(Tray-Log)" (-not (Tray-Log))
+	Stop-Process -Name memphis-bar -Force; Start-Sleep 1; Bar-Is $true; Kept-Is 1
+	[M]::Click((Kept-At 0), $row); Tray-Says '1 201,1 202'
+}
+Check 'tray: dragging back removes it' {
+	Open-Tray 0 1 | Out-Null; Kept-Is 1; $x = Kept-At 0
+	[M]::Move($x, $row); [M]::Down(); [M]::Move($x - 30, $row); [M]::Move($x - 40, $row - 20); Grid-Is $true; $to = Icon-At 0
+	[M]::Move($to[0], $to[1]); [M]::Up(); Kept-Is 0; Arrow-Is $true; Grid-Is $false
+	Truly "saved [$(Get-Content $keptFile)]" (-not (Get-Content $keptFile)); Truly "it heard $(Tray-Log)" (-not (Tray-Log))
+}
+Check 'tray: a drag is no click' {
+	Open-Tray 0 2 | Out-Null; Open-Grid; $x, $y = Icon-At 0
+	[M]::Drag($x, $y, 300, 300); Truly 'nothing is dragged' (Dragged); [M]::Up(); Kept-Is 0; Grid-Is $true
+	[M]::Drag($x, $y, (Arrow) + 30, $row); [U]::Press(27); Start-Sleep -Milliseconds 200; Truly 'still dragged' (-not (Dragged)); [M]::Up(); Kept-Is 0
+	Truly "it heard $(Tray-Log)" (-not (Tray-Log))
+	[M]::Click($x, $y); Tray-Says '1 201,1 202'
+}
+if ($keptBefore) { Set-Content $keptFile $keptBefore -NoNewline } else { Remove-Item $keptFile -EA 0 }
 End-Shell

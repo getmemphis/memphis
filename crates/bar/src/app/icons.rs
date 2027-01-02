@@ -1,9 +1,15 @@
 //! The tray: icons of apps, the grid they are in, and the label above it.
 
+use std::{env, fs, path::PathBuf};
+
+use windows::Win32::Foundation::RECT;
+
 use super::*;
 
 /// How often to look for clicks elsewhere, only while the grid is open.
 const GRID_MS: u32 = 50;
+/// How far the mouse moves before it drags.
+const DRAG: f32 = 5.0;
 
 /// The grid of tray icons. Only there while it is open.
 pub(super) struct Open {
@@ -17,6 +23,35 @@ pub(super) struct Open {
 	scale: f32,
 	/// The window in front when it opened.
 	front: HWND,
+}
+
+/// An icon the mouse button went down on.
+pub(super) struct Held {
+	slot: u32,
+	/// Of the mouse, in pixels.
+	from: (i32, i32),
+	/// The picture at the mouse, once it is dragged.
+	dragged: Option<Panel>,
+	to: Option<Side>,
+	/// The grid opened only for this.
+	opened: bool,
+}
+
+/// Where a dragged icon can go.
+#[derive(Clone, Copy, PartialEq)]
+enum Side {
+	/// On this monitor, before this icon, and where that is.
+	Bar(isize, usize, f32),
+	Grid,
+}
+
+impl Drop for Held {
+	fn drop(&mut self) {
+		if let Some(panel) = &self.dragged {
+			// SAFETY: our own window.
+			let _ = unsafe { DestroyWindow(panel.window()) };
+		}
+	}
 }
 
 impl Drop for Open {
@@ -75,14 +110,6 @@ impl App {
 		!gone.is_empty()
 	}
 
-	/// Slots of the icons on the bar, and in the grid.
-	pub(super) fn sides(&self) -> (Vec<u32>, Vec<u32>) {
-		(
-			Vec::new(),
-			self.tray.icons().map(|icon| icon.slot).collect(),
-		)
-	}
-
 	pub(super) fn click_icon(&mut self, slot: u32, click: Click, at: (i32, i32)) {
 		if self.forget_closed() {
 			self.draw_all();
@@ -108,13 +135,16 @@ impl App {
 	pub(super) fn toggle_grid(&mut self, monitor: isize) {
 		let open = self.grid.as_ref().map(|open| open.monitor);
 		self.close_grid();
-		if open == Some(monitor) {
-			return;
+		if open != Some(monitor) {
+			self.open_grid(monitor);
 		}
+	}
+
+	fn open_grid(&mut self, monitor: isize) {
 		let Some(panel) = quiet_panel("memphis-tray", "Tray icons", Some(on_grid_message)) else {
 			return;
 		};
-		pressed_elsewhere(|_| false);
+		forget_keys();
 		self.grid = Some(Open {
 			panel,
 			monitor,
@@ -142,6 +172,7 @@ impl App {
 
 	pub(super) fn drop_grid(&mut self) {
 		if self.grid.take().is_some() {
+			self.held = None;
 			// SAFETY: our own window and timer.
 			let _ = unsafe { KillTimer(Some(self.window), GRID_TIMER) };
 			self.show_label(None);
@@ -153,6 +184,12 @@ impl App {
 	pub fn watch_grid(&mut self) {
 		if self.forget_closed() {
 			self.draw_all();
+		}
+		if self.held.is_some() {
+			if escape_pressed() {
+				self.let_go();
+			}
+			return;
 		}
 		let Some(open) = &self.grid else {
 			return;
@@ -167,7 +204,8 @@ impl App {
 		// SAFETY: always works.
 		let front = unsafe { GetForegroundWindow() };
 		let other = !front.is_invalid() && front != open.front;
-		if pressed_elsewhere(ours) || other {
+		let escape = escape_pressed();
+		if pressed_elsewhere(ours) || escape || other {
 			self.close_grid();
 		}
 	}
@@ -195,7 +233,9 @@ impl App {
 			inside(middle, w * scale, bar.bounds, scale),
 			bar.top - ((h + grid::GAP) * scale) as i32,
 		);
-		let icons = views(&self.looks, &open.slots);
+		let away = self.held.as_ref();
+		let away = away.filter(|h| h.dragged.is_some()).map(|h| h.slot);
+		let icons = views(&self.looks, &open.slots, away);
 		let _ = open
 			.panel
 			.show_at(open.at, grid::size(&open.grid), scale, |canvas| {
@@ -213,6 +253,9 @@ impl App {
 	}
 
 	pub fn grid_moved(&mut self, window: HWND, x: i32, y: i32) {
+		if self.drag() {
+			return;
+		}
 		let hover = self.in_grid(x, y).map(|(at, _)| at);
 		if let Some(open) = &mut self.grid
 			&& open.hover != hover
@@ -235,7 +278,158 @@ impl App {
 		}
 	}
 
+	pub fn grid_down(&mut self, window: HWND, x: i32, y: i32) {
+		if let Some((_, slot)) = self.in_grid(x, y) {
+			self.hold(window, slot);
+		}
+	}
+
+	/// The mouse button went down on an icon.
+	pub(super) fn hold(&mut self, window: HWND, slot: u32) {
+		self.held = Some(Held {
+			slot,
+			from: cursor(),
+			dragged: None,
+			to: None,
+			opened: false,
+		});
+		// SAFETY: our own window. It hears about the mouse everywhere now.
+		unsafe { SetCapture(window) };
+	}
+
+	/// The icon that is being dragged.
+	pub(super) fn dragged(&self) -> Option<u32> {
+		let held = self.held.as_ref()?;
+		held.dragged.as_ref().map(|_| held.slot)
+	}
+
+	/// Where a line shows where it would go.
+	pub(super) fn drop_gap(&self, monitor: isize) -> Option<f32> {
+		match self.held.as_ref()?.to? {
+			Side::Bar(id, _, x) if id == monitor => Some(x),
+			_ => None,
+		}
+	}
+
+	/// The mouse moved. Returns whether an icon goes with it.
+	pub(super) fn drag(&mut self) -> bool {
+		let (x, y) = cursor();
+		let to = self.side(x, y);
+		let Some(held) = &mut self.held else {
+			return false;
+		};
+		let away = (x - held.from.0).abs().max((y - held.from.1).abs());
+		let near = self.bars.iter().find(|(_, bar)| bar.covers(held.from));
+		let Some((monitor, scale)) = near.map(|(id, bar)| (*id, bar.scale)) else {
+			return false;
+		};
+		let starts = held.dragged.is_none();
+		if starts {
+			if (away as f32) < DRAG * scale {
+				return false;
+			}
+			held.dragged = quiet_panel("memphis-dragged", "Dragged icon", Some(on_bar_message));
+		}
+		let changed = held.to != to;
+		held.to = to;
+		let Some(panel) = &mut held.dragged else {
+			return false;
+		};
+		let size = grid::DRAGGED;
+		let half = (size.w * scale / 2.0) as i32;
+		if let Some(view) = views(&self.looks, &[held.slot], None).first() {
+			let _ = panel.show_at((x - half, y - half), size, scale, |canvas| {
+				let cell = memphis_ui::Rect {
+					x: 0.0,
+					y: 0.0,
+					w: size.w,
+					h: size.h,
+				};
+				let theme = theme();
+				grid::draw_icon(canvas, cell, scale, view, (theme.text, theme.outline));
+			});
+		}
+		if starts {
+			held.opened = self.grid.is_none();
+			self.show_label(None);
+			match self.grid {
+				None => self.open_grid(monitor),
+				Some(_) => self.draw_all(),
+			}
+		} else if changed {
+			self.draw_all();
+		}
+		true
+	}
+
+	/// What is below the mouse.
+	fn side(&self, x: i32, y: i32) -> Option<Side> {
+		if let Some(open) = &self.grid {
+			let mut at = RECT::default();
+			// SAFETY: `at` is a local.
+			let _ = unsafe { GetWindowRect(open.panel.window(), &mut at) };
+			if (at.left..at.right).contains(&x) && (at.top..at.bottom).contains(&y) {
+				return Some(Side::Grid);
+			}
+		}
+		let (id, bar) = (self.bars.iter()).find(|(_, bar)| bar.covers((x, y)) && bar.is_at(y))?;
+		let (at, middle) = bar::gap(&bar.places, (x - bar.left()) as f32 / bar.scale)?;
+		Some(Side::Bar(*id, at, middle))
+	}
+
+	/// The mouse button went up. Returns whether it was for an icon.
+	pub(super) fn release(&mut self) -> bool {
+		self.drag();
+		let Some(held) = self.held.take() else {
+			return false;
+		};
+		// SAFETY: always works.
+		let _ = unsafe { ReleaseCapture() };
+		if held.dragged.is_none() {
+			self.click_icon(held.slot, Click::Left, cursor());
+			return true;
+		}
+		if let (Some(icon), Some(to)) = (self.tray.get(held.slot), held.to) {
+			let program = icon.program.clone();
+			match to {
+				Side::Bar(_, at, _) => {
+					let (shown, _) = self.tray.split(&self.kept);
+					let next = shown.get(at).and_then(|slot| self.tray.get(*slot));
+					(self.kept).put_before(&program, next.map(|i| i.program.as_str()));
+				}
+				Side::Grid => self.kept.remove(&program),
+			}
+			save_kept(&self.kept);
+		}
+		self.stop_dragging(&held);
+		true
+	}
+
+	/// Something else needs the mouse, or it was Escape.
+	pub fn let_go(&mut self) {
+		if let Some(held) = self.held.take()
+			&& held.dragged.is_some()
+		{
+			// SAFETY: always works.
+			let _ = unsafe { ReleaseCapture() };
+			self.stop_dragging(&held);
+		}
+	}
+
+	fn stop_dragging(&mut self, held: &Held) {
+		forget_keys();
+		if held.opened {
+			self.drop_grid();
+		}
+		self.draw_all();
+	}
+
 	pub fn grid_clicked(&mut self, x: i32, y: i32, click: Click) {
+		// Only if the button went down on it too.
+		if click == Click::Left {
+			self.release();
+			return;
+		}
 		if let Some((_, slot)) = self.in_grid(x, y) {
 			self.click_icon(slot, click, cursor());
 		}
@@ -310,6 +504,34 @@ fn inside(middle: f32, width: f32, bounds: Rect, scale: f32) -> i32 {
 	let least = bounds.x as f32 + margin;
 	let most = bounds.right() as f32 - margin - width;
 	(middle - width / 2.0).min(most).max(least).round() as i32
+}
+
+/// `%APPDATA%\memphis`.
+fn folder() -> PathBuf {
+	PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join("memphis")
+}
+
+pub(super) fn read_kept() -> Kept {
+	let text = fs::read(folder().join("tray")).unwrap_or_default();
+	Kept::parse(&String::from_utf8_lossy(&text))
+}
+
+fn save_kept(kept: &Kept) {
+	let _ = fs::create_dir_all(folder());
+	// Never half a file, whatever happens.
+	let new = folder().join("tray.new");
+	let _ = fs::write(&new, kept.text()).and_then(|()| fs::rename(&new, folder().join("tray")));
+}
+
+/// Whatever was pressed until now doesn't count.
+fn forget_keys() {
+	pressed_elsewhere(|_| false);
+	escape_pressed();
+}
+
+fn escape_pressed() -> bool {
+	// SAFETY: always works.
+	unsafe { GetAsyncKeyState(VK_ESCAPE.0.into()) != 0 }
 }
 
 /// Whether a mouse button went down since the last call, outside of `ours`.

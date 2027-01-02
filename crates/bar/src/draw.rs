@@ -42,6 +42,8 @@ pub struct TrayView<'a> {
 	pub more: bool,
 	/// The grid is.
 	pub open: bool,
+	/// Where a dragged icon would go.
+	pub gap: Option<f32>,
 	pub scale: f32,
 }
 
@@ -103,12 +105,21 @@ impl View<'_> {
 						cell,
 						self.tray.scale,
 						&self.tray.kept[at],
-						colors.text,
+						(colors.text, colors.faint),
 					);
 				}
 				Target::Status => self.draw_status(canvas, &colors, &place),
 				Target::Clock => self.draw_clock(canvas, &colors, &place),
 			}
+		}
+		if let Some(x) = self.tray.gap {
+			let line = Rect {
+				x: x - 2.0,
+				y: 14.0,
+				w: 4.0,
+				h: 28.0,
+			};
+			canvas.fill_rounded(line, 2.0, colors.active);
 		}
 	}
 

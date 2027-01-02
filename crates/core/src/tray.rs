@@ -194,6 +194,19 @@ impl Tray {
 		self.icons.iter().find(|i| i.slot == slot)
 	}
 
+	/// Slots on the bar in the order of `kept`, and those in the grid.
+	pub fn split(&self, kept: &Kept) -> (Vec<u32>, Vec<u32>) {
+		let of = |program: &String| {
+			let program = program.clone();
+			(self.icons())
+				.filter(move |icon| same(&icon.program, &program))
+				.map(|icon| icon.slot)
+		};
+		let bar = kept.0.iter().flat_map(of).collect();
+		let others = self.icons().filter(|icon| !kept.contains(&icon.program));
+		(bar, others.map(|icon| icon.slot).collect())
+	}
+
 	/// Forgets icons whose window is gone, and returns their slots.
 	pub fn retain(&mut self, exists: impl Fn(WindowId) -> bool) -> Vec<u32> {
 		let gone = self.icons.extract_if(.., |icon| !exists(icon.id.window));
@@ -300,7 +313,7 @@ impl Grid {
 		let columns = icons.clamp(1, most);
 		Self {
 			columns,
-			rows: icons.div_ceil(columns),
+			rows: icons.div_ceil(columns).max(1),
 			icons,
 		}
 	}
@@ -345,6 +358,76 @@ pub fn cut_out(pixels: &mut [u8], mask: &[u8]) {
 			*color = (u16::from(*color) * u16::from(*a) / 255) as u8;
 		}
 	}
+}
+
+/// Programs whose icons stay on the bar, by file name and from the left. Paths
+/// would change when some apps update.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Kept(Vec<String>);
+
+impl Kept {
+	/// More would never fit on a bar.
+	const MOST: usize = 50;
+
+	/// One program per line. Skips what makes no sense.
+	pub fn parse(text: &str) -> Self {
+		let mut kept = Self::default();
+		for program in text.lines().map(str::trim) {
+			if !kept.contains(program) {
+				kept.put(program, usize::MAX);
+			}
+		}
+		kept
+	}
+
+	pub fn text(&self) -> String {
+		self.0
+			.iter()
+			.map(|program| format!("{program}\n"))
+			.collect()
+	}
+
+	pub fn contains(&self, program: &str) -> bool {
+		self.find(program).is_some()
+	}
+
+	fn find(&self, program: &str) -> Option<usize> {
+		self.0.iter().position(|p| same(p, program))
+	}
+
+	/// Keeps it, or moves it there.
+	pub fn put(&mut self, program: &str, at: usize) {
+		let wrong = |c: char| c.is_control() || c == '\\' || c == '/';
+		if program.is_empty() || program.contains(wrong) {
+			return;
+		}
+		self.remove(program);
+		if self.0.len() < Self::MOST {
+			self.0.insert(at.min(self.0.len()), program.into());
+		}
+	}
+
+	/// The same, to the left of another one. Without that it goes last.
+	pub fn put_before(&mut self, program: &str, next: Option<&str>) {
+		if next.is_some_and(|next| same(next, program)) && self.contains(program) {
+			return;
+		}
+		let mut others = self.clone();
+		others.remove(program);
+		self.put(
+			program,
+			next.and_then(|n| others.find(n)).unwrap_or(usize::MAX),
+		);
+	}
+
+	pub fn remove(&mut self, program: &str) {
+		self.0.retain(|p| !same(p, program));
+	}
+}
+
+/// Windows doesn't care about the case of file names.
+fn same(a: &str, b: &str) -> bool {
+	a.to_lowercase() == b.to_lowercase()
 }
 
 #[cfg(test)]
@@ -689,6 +772,7 @@ mod tests {
 	fn the_grid_gets_wider_with_many_icons() {
 		let shape = |n| (Grid::of(n).columns, Grid::of(n).rows);
 		for (icons, columns, rows) in [
+			(0, 1, 1),
 			(1, 1, 1),
 			(2, 2, 1),
 			(3, 3, 1),
@@ -731,5 +815,82 @@ mod tests {
 		let mut pixels = [200, 100, 50, 128, 255, 255, 255, 0];
 		cut_out(&mut pixels, &[255; 8]);
 		assert_eq!(pixels, [100, 50, 25, 128, 0, 0, 0, 0]);
+	}
+
+	fn kept(programs: &[&str]) -> Kept {
+		let mut kept = Kept::default();
+		for (at, program) in programs.iter().enumerate() {
+			kept.put(program, at);
+		}
+		kept
+	}
+
+	#[test]
+	fn kept_programs_survive_saving() {
+		let mut all = kept(&["a.exe", "b.exe"]);
+		all.put("a.exe", 1);
+		assert_eq!(all.text(), "b.exe\na.exe\n");
+		assert_eq!(Kept::parse(&all.text()), all);
+		assert!(all.contains("A.EXE"));
+		all.remove("B.exe");
+		assert_eq!(all.text(), "a.exe\n");
+	}
+
+	#[test]
+	fn broken_lines_are_skipped() {
+		let text = "a.exe\r\n\n  \nC:\\b.exe\nc/d.exe\n\0.exe\nA.exe\n b.exe \n";
+		assert_eq!(Kept::parse(text).text(), "a.exe\nb.exe\n");
+		let many: String = (0..60).map(|n| format!("{n}.exe\n")).collect();
+		assert_eq!(Kept::parse(&many).text().lines().count(), 50);
+	}
+
+	#[test]
+	fn put_past_the_end_goes_last() {
+		let mut all = kept(&["a.exe", "b.exe"]);
+		all.put("c.exe", 99);
+		all.put("", 0);
+		assert_eq!(all.text(), "a.exe\nb.exe\nc.exe\n");
+	}
+
+	#[test]
+	fn an_icon_lands_before_the_one_it_was_dropped_at() {
+		for (moved, next, want) in [
+			("a", Some("c"), "b a c"),
+			("c", Some("a"), "c a b"),
+			("a", None, "b c a"),
+			("b", Some("b"), "a b c"),
+			("d", Some("b"), "a d b c"),
+			("d", Some("gone"), "a b c d"),
+		] {
+			let mut all = kept(&["a", "b", "c"]);
+			all.put_before(moved, next);
+			let got: Vec<_> = all.0.iter().map(String::as_str).collect();
+			assert_eq!(got.join(" "), want, "{moved} before {next:?}");
+		}
+	}
+
+	#[test]
+	fn two_icons_of_one_program_stay_together() {
+		let mut tray = Tray::default();
+		let add = |tray: &mut Tray, number, program| {
+			slot(tray.apply(Request::Add(plain(id(1, number))), program))
+		};
+		let first = add(&mut tray, 1, "a.exe");
+		let other = add(&mut tray, 2, "b.exe");
+		let second = add(&mut tray, 3, "A.exe");
+		let third = add(&mut tray, 4, "c.exe");
+		let (bar, grid) = tray.split(&kept(&["c.exe", "a.exe"]));
+		assert_eq!(bar, [third, first, second]);
+		assert_eq!(grid, [other]);
+	}
+
+	#[test]
+	fn a_kept_program_that_is_not_running_keeps_its_place() {
+		let mut tray = Tray::default();
+		let all = kept(&["gone.exe", "a.exe"]);
+		let at = slot(tray.apply(Request::Add(plain(id(1, 1))), "a.exe"));
+		assert_eq!(tray.split(&all), (vec![at], vec![]));
+		let back = slot(tray.apply(Request::Add(plain(id(2, 1))), "gone.exe"));
+		assert_eq!(tray.split(&all), (vec![back, at], vec![]));
 	}
 }

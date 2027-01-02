@@ -20,10 +20,14 @@ const PICTURE: f32 = 24.0;
 const PADDING: f32 = 12.0;
 /// Between the name and the rest.
 const SPACE: f32 = 5.0;
+/// Of an icon that is being dragged.
+pub const DRAGGED: Size = Size { w: 36.0, h: 36.0 };
 
 pub struct IconView<'a> {
 	pub name: &'a str,
 	pub image: Option<&'a Image>,
+	/// It is being dragged, only its place is left.
+	pub away: bool,
 }
 
 /// With the shadow.
@@ -60,6 +64,13 @@ pub fn draw(
 	}
 	canvas.fill_rounded(card, CORNER, theme.card);
 	canvas.outline_rounded(card, CORNER, 1.0, theme.border);
+	// Only to drop something into.
+	let empty = [IconView {
+		name: "",
+		image: None,
+		away: true,
+	}];
+	let icons = if icons.is_empty() { &empty } else { icons };
 	for (at, icon) in icons.iter().enumerate() {
 		let cell = grid.cell(at);
 		let cell = Rect {
@@ -74,12 +85,30 @@ pub fn draw(
 				canvas.outline_rounded(cell, 10.0, 1.0, theme.text);
 			}
 		}
-		draw_icon(canvas, cell, scale, icon, theme.text);
+		draw_icon(canvas, cell, scale, icon, (theme.text, theme.outline));
 	}
 }
 
-/// In the middle of `cell`, on whole pixels so it stays sharp.
-pub fn draw_icon(canvas: &Canvas, cell: Rect, scale: f32, icon: &IconView, text: u32) {
+/// In the middle of `cell`, on whole pixels so it stays sharp. The colors are
+/// for text and for outlines.
+pub fn draw_icon(
+	canvas: &Canvas,
+	cell: Rect,
+	scale: f32,
+	icon: &IconView,
+	(text, outline): (u32, u32),
+) {
+	if icon.away {
+		let size = cell.w.min(cell.h) - 4.0;
+		let place = Rect {
+			x: cell.x + (cell.w - size) / 2.0,
+			y: cell.y + (cell.h - size) / 2.0,
+			w: size,
+			h: size,
+		};
+		canvas.dashed_rounded(place, 8.0, 1.5, outline);
+		return;
+	}
 	let Some(image) = icon.image else {
 		let first = icon.name.chars().find(|c| c.is_alphanumeric());
 		let first: String = first.into_iter().flat_map(char::to_uppercase).collect();

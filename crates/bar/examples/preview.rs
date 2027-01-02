@@ -12,7 +12,7 @@ mod grid;
 mod popup;
 
 use memphis_core::{
-	bar::{Battery, HEIGHT, Network, Screen, Status, Target, Volume, Window},
+	bar::{self, Battery, HEIGHT, Network, Screen, Status, Target, Volume, Window},
 	geometry, svg,
 	tray::Grid,
 };
@@ -46,6 +46,8 @@ struct Scene {
 	/// On the bar, and whether there are more.
 	tray: (usize, bool),
 	open: bool,
+	/// Something is dragged to the second place.
+	dragging: bool,
 	status: Status,
 	hover: Option<Target>,
 	focus: Option<Target>,
@@ -60,6 +62,7 @@ impl Default for Scene {
 			with_icons: 5,
 			tray: (0, false),
 			open: false,
+			dragging: false,
 			status: Status {
 				network: Network::Wifi,
 				volume: Some(Volume {
@@ -139,6 +142,16 @@ fn main() -> Result<()> {
 			},
 		),
 		(
+			"dragging",
+			Scene {
+				tray: (2, true),
+				open: true,
+				dragging: true,
+				status: desktop,
+				..Scene::default()
+			},
+		),
+		(
 			"full",
 			Scene {
 				active: 9,
@@ -167,7 +180,9 @@ fn main() -> Result<()> {
 	};
 	let (low, high, top) = (brightness(0), brightness(80), brightness(100));
 	let (some, all, none) = (volume(64, false), volume(100, false), volume(64, true));
-	let icons = |count, hover| move |look: &Look| show_grid(look, count, hover);
+	let icons = |count, hover| move |look: &Look| show_grid(look, count, hover, None);
+	let dragged = |look: &Look| show_grid(look, 6, None, Some(2));
+	let nothing = |look: &Look| show_grid(look, 0, None, None);
 	let (one, six, many) = (icons(1, None), icons(6, Some(0)), icons(20, Some(7)));
 	let label = |name, rest| move |look: &Look| show_label(look, name, rest);
 	let short = label("That one game", "downloading, 38%");
@@ -191,6 +206,8 @@ fn main() -> Result<()> {
 		("grid-1", &one as _),
 		("grid-6", &six as _),
 		("grid-20", &many as _),
+		("grid-dragging", &dragged as _),
+		("grid-empty", &nothing as _),
 		("label", &short as _),
 		("label-long", &long as _),
 		("label-name", &alone as _),
@@ -230,7 +247,7 @@ fn show(look: &Look, scene: &Scene) -> Result<Image> {
 		.collect();
 	let pictures = pictures(look)?;
 	let kept: Vec<_> = (0..scene.tray.0).map(|i| icon(&pictures, i)).collect();
-	let view = View {
+	let mut view = View {
 		theme: look.theme,
 		screen: &screen,
 		apps: &apps,
@@ -239,6 +256,7 @@ fn show(look: &Look, scene: &Scene) -> Result<Image> {
 			more: scene.tray.1,
 			open: scene.open,
 			scale: look.screen.scale(),
+			gap: None,
 		},
 		status: scene.status,
 		time: "03:24",
@@ -251,7 +269,14 @@ fn show(look: &Look, scene: &Scene) -> Result<Image> {
 		w: WIDTH,
 		h: HEIGHT as f32,
 	};
-	preview::draw(look, size, |canvas| view.draw(canvas, WIDTH))
+	preview::draw(look, size, |canvas| {
+		if scene.dragging {
+			let places = view.places(canvas, WIDTH);
+			let second = places.iter().find(|p| p.target == Target::Kept(1));
+			view.tray.gap = second.and_then(|p| bar::gap(&places, p.x)).map(|g| g.1);
+		}
+		view.draw(canvas, WIDTH);
+	})
 }
 
 /// Like the ones apps have, 16 pixels wide whatever the scaling.
@@ -272,12 +297,21 @@ fn icon(pictures: &[Image], at: usize) -> IconView<'_> {
 	IconView {
 		name: "steam",
 		image: pictures.get(at % (pictures.len() + 1)),
+		away: false,
 	}
 }
 
-fn show_grid(look: &Look, count: usize, hover: Option<usize>) -> Result<Image> {
+fn show_grid(
+	look: &Look,
+	count: usize,
+	hover: Option<usize>,
+	away: Option<usize>,
+) -> Result<Image> {
 	let pictures = pictures(look)?;
-	let icons: Vec<_> = (0..count).map(|i| icon(&pictures, i)).collect();
+	let mut icons: Vec<_> = (0..count).map(|i| icon(&pictures, i)).collect();
+	if let Some(away) = away {
+		icons[away].away = true;
+	}
 	let (grid, scale) = (Grid::of(count), look.screen.scale());
 	preview::draw(look, grid::size(&grid), |canvas| {
 		grid::draw(canvas, &look.theme, scale, &grid, &icons, hover);
