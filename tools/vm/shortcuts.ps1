@@ -125,6 +125,13 @@ Check 'taken shortcuts are listed' {
 	try { Start-Wm; Shows '*Mod+Q*' } finally { [U]::UnregisterHotKey([IntPtr]::Zero, 7) | Out-Null }
 	Open a | Out-Null; Is a $left; $wmp.Kill(); Start-Sleep -Milliseconds 300; Start-Wm; Shows ''
 }
+Check 'config that is empty for a moment changes nothing' {
+	Open a | Out-Null; $wide = "0,0 $([math]::Truncate($W / 2))x$H"
+	Save 'layout { gaps 0; }'; Is a $wide
+	Save ''; Start-Sleep -Milliseconds 900; Is a $wide
+	Save 'layout { gaps 0; } // saved'; Start-Sleep -Milliseconds 900; Is a $wide
+	Save ''; Start-Sleep 3; Is a $left
+}
 Check 'own config survives a restart' {
 	Save '// mine'; $wmp.Kill(); Start-Sleep -Milliseconds 300; Start-Wm; Truly 'overwritten' ((Get-Content $config -Raw) -eq '// mine')
 }

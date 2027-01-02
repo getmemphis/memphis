@@ -47,10 +47,15 @@ impl ConfigFile {
 		}
 	}
 
-	/// The text, if it is different from last time.
-	pub fn read(&mut self) -> io::Result<Option<String>> {
+	/// The text, if it is different from last time. Editors can empty the file
+	/// before they write it, so a file that became empty is an error at first,
+	/// unless it is the `last_try`.
+	pub fn read(&mut self, last_try: bool) -> io::Result<Option<String>> {
 		let bytes = fs::read(&self.path)?;
 		let text = String::from_utf8_lossy(&bytes).into_owned();
+		if text.trim().is_empty() && self.last.is_some() && !last_try {
+			return Err(io::ErrorKind::UnexpectedEof.into());
+		}
 		if self.last.as_ref() == Some(&text) {
 			return Ok(None);
 		}

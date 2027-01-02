@@ -233,7 +233,8 @@ unsafe fn message_loop(window: HWND) {
 impl App {
 	/// Applies the config file if it changed and has no mistakes.
 	fn load_config(&mut self, window: HWND) {
-		let text = match self.file.read() {
+		let last_try = self.failed_reads + 1 >= RELOAD_TRIES;
+		let text = match self.file.read(last_try) {
 			Ok(Some(text)) => text,
 			Ok(None) => return,
 			Err(_) => {
