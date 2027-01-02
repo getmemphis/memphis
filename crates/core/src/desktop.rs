@@ -255,7 +255,12 @@ impl Desktop {
 				None => Screen::new(monitor.clone()),
 			};
 			if screen.monitor.bounds != monitor.bounds {
-				recentre(&mut screen, &monitor.work);
+				let old = screen.monitor.work;
+				for space in &mut screen.workspaces {
+					for (_, rect) in &mut space.floats {
+						*rect = rect.carried_over(&old, &monitor.work);
+					}
+				}
 			}
 			if screen.monitor != monitor {
 				screen.forget_actual();
@@ -905,6 +910,20 @@ mod tests {
 		assert_eq!(at(&mut d, 7).rect, moved);
 		assert!(d.is_shown(7) && !d.is_shown(99));
 		assert_eq!(d.focused(), Some(7));
+	}
+
+	#[test]
+	fn floats_keep_their_side_when_the_resolution_changes() {
+		let mut d = desktop(1, 0);
+		d.add(7, Rect::new(0, 0, 400, 240), true);
+		d.drag_ended(7, Rect::new(1520, 0, 400, 240));
+		let mut smaller = monitor(1, 0, 96);
+		smaller.bounds = Rect::new(0, 0, 1280, 720);
+		smaller.work = Rect::new(0, 0, 1280, 680);
+		d.set_monitors(vec![smaller]);
+		assert_eq!(at(&mut d, 7).rect, Rect::new(880, 0, 400, 240));
+		d.set_monitors(vec![monitor(1, 0, 96)]);
+		assert_eq!(at(&mut d, 7).rect, Rect::new(1520, 0, 400, 240));
 	}
 
 	#[test]

@@ -46,6 +46,22 @@ impl Rect {
 		Rect::new(x, y, self.w, self.h)
 	}
 
+	/// The same size in `new`, as close to each side as it was in `old`.
+	pub fn carried_over(&self, old: &Rect, new: &Rect) -> Rect {
+		let along = |at: i32, size: i32, old: (i32, i32), new: (i32, i32)| {
+			let (before, after) = ((old.1 - size).max(0), (new.1 - size).max(0));
+			if before == 0 {
+				return new.0 + after / 2;
+			}
+			let from_start = i64::from((at - old.0).clamp(0, before));
+			let (before, after) = (i64::from(before), i64::from(after));
+			new.0 + ((from_start * after + before / 2) / before) as i32
+		};
+		let x = along(self.x, self.w, (old.x, old.w), (new.x, new.w));
+		let y = along(self.y, self.h, (old.y, old.h), (new.y, new.h));
+		Rect::new(x, y, self.w, self.h)
+	}
+
 	pub fn contains(&self, other: &Rect) -> bool {
 		self.x <= other.x
 			&& self.y <= other.y
@@ -70,5 +86,18 @@ mod tests {
 		let a = Rect::new(0, 0, 10, 10);
 		assert!(a.contains(&a));
 		assert!(!a.contains(&Rect::new(0, 0, 11, 10)));
+	}
+
+	#[test]
+	fn keeps_its_side_when_the_area_changes() {
+		let (old, new) = (Rect::new(0, 0, 1920, 1040), Rect::new(100, 0, 1280, 680));
+		let on = |x, y| Rect::new(x, y, 400, 240).carried_over(&old, &new);
+		assert_eq!(on(0, 0), Rect::new(100, 0, 400, 240));
+		assert_eq!(on(1520, 800), Rect::new(980, 440, 400, 240));
+		assert_eq!(on(760, 400), Rect::new(540, 220, 400, 240));
+		// Partly outside before, inside now.
+		assert_eq!(on(-50, 900), Rect::new(100, 440, 400, 240));
+		let wide = Rect::new(0, 10, 1920, 240).carried_over(&old, &new);
+		assert_eq!((wide.x, wide.w), (100, 1920));
 	}
 }
