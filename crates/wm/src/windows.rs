@@ -67,11 +67,8 @@ pub fn monitors() -> Vec<Monitor> {
 			}
 			let (mut dpi, mut same) = (96, 96);
 			GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut same);
-			// Handles can change with the resolution, device names don't.
-			let mut name = DefaultHasher::new();
-			info.szDevice.hash(&mut name);
 			(*(list as *mut Vec<Monitor>)).push(Monitor {
-				id: name.finish() as isize,
+				id: monitor_id(&info.szDevice),
 				bounds: rect(&info.monitorInfo.rcMonitor),
 				work: rect(&info.monitorInfo.rcWork),
 				dpi,
@@ -91,6 +88,25 @@ pub fn monitors() -> Vec<Monitor> {
 		)
 	};
 	list
+}
+
+/// Handles change with the resolution, and names like `DISPLAY2` after plugging
+/// a monitor back in. The path of the monitor itself stays.
+fn monitor_id(name: &[u16; 32]) -> isize {
+	// SAFETY: plain data, for which zeros are valid.
+	let mut device: DISPLAY_DEVICEW = unsafe { zeroed() };
+	device.cb = size_of::<DISPLAY_DEVICEW>() as u32;
+	// SAFETY: `name` ends with a zero, `device` is a local.
+	let found = unsafe {
+		EnumDisplayDevicesW(name.as_ptr(), 0, &mut device, EDD_GET_DEVICE_INTERFACE_NAME)
+	};
+	let mut hash = DefaultHasher::new();
+	if found != 0 && device.DeviceID[0] != 0 {
+		device.DeviceID.hash(&mut hash);
+	} else {
+		name.hash(&mut hash);
+	}
+	hash.finish() as isize
 }
 
 /// Where maximized windows go on the monitor this is on. Tells nobody, since
