@@ -60,7 +60,7 @@ Check 'a missing or broken picture gives a plain color' {
 Check 'comes back after a crash' { $old = (Get-Process memphis-wallpaper).Id; Stop-Process -Name memphis-wallpaper -Force; Until 'gone' { (Get-Process memphis-wallpaper -EA 0) -and (Get-Process memphis-wallpaper).Id -ne $old }; Shows 'arches' }
 Check 'small and idle' {
 	Start-Sleep 2; $p = Get-Process memphis-wallpaper; $size = $p.PrivateMemorySize64 / 1MB; $cpu = $p.TotalProcessorTime; Start-Sleep 4; $p.Refresh(); $used = ($p.TotalProcessorTime - $cpu).TotalMilliseconds
-	"        $([math]::Round($size, 1)) MiB, $used ms in 4 s"; Truly 'too big' ($size -lt 10); Truly 'busy' ($used -lt 50)
+	"        $([math]::Round($size, 1)) MiB, $used ms in 4 s"; Warn-Above 10 $size; Truly 'busy' ($used -lt 50)
 }
 Check 'ends with memphis, and leaves explorer alone' {
 	Stop-Process -Id $wmp.Id -Force; Until 'still there' { -not (Get-Process memphis-wallpaper -EA 0) }

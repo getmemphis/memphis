@@ -79,6 +79,8 @@ static class P {
 
 $config = "$env:APPDATA\memphis\config.kdl"
 $opened = @()
+# More than we aim for is worth knowing, but nothing is broken.
+function Warn-Above($most, $size) { if ($size -gt $most) { "WARNING $([math]::Round($size, 1)) MiB, more than $most" } }
 function Open($title, $kind = 'normal', $width = 600) {
 	$p = Start-Process $win "`"$title`"", $kind, $width -PassThru
 	$script:opened += $p

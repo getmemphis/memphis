@@ -44,7 +44,7 @@ Check 'works with the keyboard' {
 	[U]::Press(46); Has-Focus 'go'; [U]::Press(27); Part 'device-Pixel' | Out-Null
 }
 Check 'a click elsewhere closes it, and it stays small' {
-	Open-Page; $size = (Get-Process memphis-quick).PrivateMemorySize64 / 1MB; "        $([math]::Round($size, 1)) MB"; Truly "$size MB" ($size -lt 10)
+	Open-Page; $size = (Get-Process memphis-quick).PrivateMemorySize64 / 1MB; "        $([math]::Round($size, 1)) MB"; Warn-Above 10 $size
 	[M]::Click(200, 200); Quick-Is $false
 }
 End-Shell

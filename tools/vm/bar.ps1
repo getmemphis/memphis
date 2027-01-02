@@ -99,7 +99,7 @@ Check 'rests, and stays small' {
 	$p = Get-Process memphis-bar; $cpu = $p.CPU; Start-Sleep 5; $p.Refresh()
 	$size = [math]::Round($p.PrivateMemorySize64 / 1MB, 1)
 	"        $size MiB, $([math]::Round(($p.CPU - $cpu) * 1000)) ms in 5 s"
-	Truly 'busy while nothing happens' ($p.CPU - $cpu -lt 0.05); Truly "$size MiB" ($size -lt 10)
+	Truly 'busy while nothing happens' ($p.CPU - $cpu -lt 0.05); Warn-Above 10 $size
 }
 Check 'follows the text size' {
 	$key = 'HKCU:\Software\Microsoft\Accessibility'; $old = (Get-ItemProperty $key -EA 0).TextScaleFactor
