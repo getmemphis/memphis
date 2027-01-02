@@ -1,0 +1,78 @@
+# Checks the tray icons on the bar. Run like bar.ps1.
+param([string]$Wm, [string]$Only = '*')
+. "$PSScriptRoot\common.ps1"
+. "$PSScriptRoot\trayapp.ps1"
+
+# Already runs when memphis starts.
+$early = if ('tray: an app that was already running shows up' -like $Only) { Open-Tray }
+. "$PSScriptRoot\as-shell.ps1"
+
+function Grid { [U]::FindWindow('memphis-tray', 'Tray icons') }
+function Grid-Is($shown) { Until "grid is not $(if ($shown) { 'open' } else { 'closed' })" { [U]::IsWindowVisible((Grid)) -eq $shown } 20 }
+function Arrow { $r = (Controls | ? { $_.Current.AutomationId -eq 'tray' }).Current.BoundingRectangle; if ($r) { [int]($r.X + $r.Width / 2) } }
+function Arrow-Is($shown) { Until "arrow is not $(if ($shown) { 'there' } else { 'gone' })" { [bool](Arrow) -eq $shown } }
+function Open-Grid { Arrow-Is $true; [M]::Click((Arrow), $row); Grid-Is $true }
+# The middle of the icon at this place, from 0, with three in a row.
+function Icon-At($n) { $f = [int[]]([U]::Frame('Tray icons') -split '[, x]'); [int]($f[0] + (24 + 38 * ($n % 3)) * $scale), [int]($f[1] + (24 + 38 * [math]::Floor($n / 3)) * $scale) }
+function Icons { $f = [int[]]([U]::Frame('Tray icons') -split '[, x]'); "$([math]::Round($f[2] / $scale))x$([math]::Round($f[3] / $scale))" }
+function Right($x, $y) { [M]::Move($x, $y); [M]::Right(); Start-Sleep -Milliseconds 400 }
+function Label-Is($shown) { Until "label is not $(if ($shown) { 'shown' } else { 'hidden' })" { [U]::IsWindowVisible([U]::FindWindow('memphis-label', 'Tray label')) -eq $shown } 20 }
+function Bar-Size { $p = Get-Process memphis-bar; [math]::Round($p.PrivateMemorySize64 / 1MB, 2) }
+
+Check 'tray: an app that was already running shows up' { $script:opened += $early; Open-Grid; Truly "grid is $(Icons)" ((Icons) -eq '52x52') }
+Check 'tray: no arrow without icons' { Arrow-Is $false; Open-Tray | Out-Null; Arrow-Is $true }
+foreach ($version in 0, 4) {
+	Check "tray: left, right and middle click reach the app, version $version" {
+		Open-Tray $version 2 | Out-Null; Open-Grid; $x, $y = Icon-At 1
+		$left, $right = if ($version) { '2 201,2 202,2 400', ',2 204,2 205,2 7b' } else { '2 201,2 202', ',2 204,2 205' }
+		[M]::Click($x, $y); Tray-Says $left
+		Right $x $y; Tray-Says "$left$right"
+		[M]::Middle($x, $y); Tray-Says "$left$right,2 207,2 208"
+	}
+}
+Check 'tray: a menu closes when clicking elsewhere' {
+	Open-Tray 0 1 menu | Out-Null; Open-Grid; $x, $y = Icon-At 0
+	Right $x $y; Tray-Says '1 204,1 205,menu opens'; Grid-Is $false
+	[M]::Click(200, 200); Tray-Says '1 204,1 205,menu opens,menu closed'
+}
+Check 'tray: clicking elsewhere closes the grid' {
+	Open one | Out-Null; Open-Tray | Out-Null; Open-Grid; Title-Is 'one'; [M]::Click(200, 200); Grid-Is $false
+	Open-Grid; [M]::Click((Arrow), $row); Grid-Is $false
+}
+Check 'tray: pointing at an icon says what it is' {
+	Open-Tray | Out-Null; Open-Grid; $x, $y = Icon-At 0; [M]::Move($x, $y); Label-Is $true; [M]::Move(200, 200); Label-Is $false
+}
+Check 'tray: hidden icons stay hidden' { Open-Tray 0 2 hidden | Out-Null; Arrow-Is $false }
+Check 'tray: the icon of a killed app goes away' {
+	$a = Open-Tray 0 1; Open-Tray 0 2 | Out-Null; Open-Grid; Truly "grid is $(Icons)" ((Icons) -eq '128x52')
+	$a.Kill(); Until "grid is $(Icons)" { (Icons) -eq '90x52' } 20
+}
+Check 'tray: icons come back once after a bar crash' {
+	Open-Tray 4 2 | Out-Null; Stop-Process -Name memphis-bar -Force; Start-Sleep 1; Bar-Is $true
+	Open-Grid; Truly "grid is $(Icons)" ((Icons) -eq '90x52')
+}
+Check 'tray: a fullscreen program closes the grid' {
+	Open-Tray | Out-Null; Open-Grid; $p = Open big full; Bar-Is $false; Grid-Is $false; $p.Kill(); Bar-Is $true; Grid-Is $false
+}
+Check 'tray: broken messages are ignored' {
+	$tray = [U]::FindWindow('Shell_TrayWnd', [NullString]::Value)
+	foreach ($n in 0, 7, 100, 963, 1484) { Truly "took $n bytes" ([M]::Data($tray, 1, $n) -eq 0) }
+	Truly 'took another kind' ([M]::Data($tray, 0, 1484) -eq 0); Arrow-Is $false
+}
+Check "tray: many changes don't pile up memory" {
+	Open-Tray 0 1 | Out-Null; Start-Sleep 4; $before = Bar-Size; Close-All
+	Open-Tray 0 1 flood | Out-Null; Until 'changes are not through' { (Tray-Log) -eq 'done' } 100; Start-Sleep 4; $after = Bar-Size
+	"        $before MiB, then $after MiB"
+	Truly "$before, then $after MiB" ($after -lt 10 -and $after -le $before + 1)
+}
+Check 'tray: 20 icons stay small and idle' {
+	Open-Tray 4 20 | Out-Null; Open-Grid; Grid-Is $true; [M]::Click(200, 200); Grid-Is $false; Start-Sleep 4
+	$p = Get-Process memphis-bar; $cpu = $p.CPU; Start-Sleep 5; $p.Refresh(); $ms = [math]::Round(($p.CPU - $cpu) * 1000)
+	"        $(Bar-Size) MiB, $ms ms in 5 s"
+	Truly "$ms ms" ($ms -lt 50); Truly "$(Bar-Size) MiB" ((Bar-Size) -lt 10)
+}
+Check 'tray: one that changes all the time is cheap' {
+	Open-Tray 0 1 busy | Out-Null; Start-Sleep 4; $p = Get-Process memphis-bar; $cpu = $p.CPU; Start-Sleep 5; $p.Refresh()
+	$ms = [math]::Round(($p.CPU - $cpu) * 1000); "        $ms ms in 5 s"; Truly "$ms ms" ($ms -lt 250)
+}
+End-Shell

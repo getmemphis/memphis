@@ -1,3 +1,5 @@
+mod icons;
+
 use std::{
 	collections::HashMap,
 	time::{Duration, Instant},
@@ -6,23 +8,26 @@ use std::{
 use memphis_core::{
 	bar::{self, App as Group, Command, HEIGHT, MARGIN, Place, Screen, State, Status, Tab, Target},
 	geometry::{Rect, WindowId},
+	tray::{Applied, Click, Grid, Request, Tray},
 };
 use memphis_ui::sound::{Effect, play};
 use memphis_ui::{Panel, Size, access, theme};
 use windows::Win32::{
-	Foundation::HWND,
+	Foundation::{HWND, POINT},
 	UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 
 use crate::{
-	CLOCK_TIMER, POPUP_TIMER, REST_TIMER, Wm, appbar,
+	CLOCK_TIMER, GRID_TIMER, POPUP_TIMER, REST_TIMER, Wm, appbar,
 	clock::{self, Clock},
-	draw::{AppView, View},
+	draw::{AppView, TrayView, View},
+	grid::{self, IconView},
 	icons::{Icons, program},
-	on_bar_message,
+	on_bar_message, on_grid_message, on_tray_message,
 	popup::{self, Level},
 	quick::Quick,
 	status::Watcher,
+	tray::{self, Look, Receiver},
 };
 
 /// How long the fonts stay loaded after the last change.
@@ -61,12 +66,25 @@ pub struct App {
 	brightness: Option<u8>,
 	charger_changed: Option<Instant>,
 	quick: Quick,
+	/// Only as the shell, explorer has its own.
+	_receiver: Option<Receiver>,
+	tray: Tray,
+	/// Of every icon, by its slot.
+	looks: HashMap<u32, Look>,
+	grid: Option<icons::Open>,
+	/// The text about an icon, and which one it is about.
+	label: Option<(Panel, Option<u32>)>,
+	/// To tell double clicks.
+	last_click: Option<(u32, Instant)>,
 }
 
 /// The bar on one monitor.
 struct Bar {
 	panel: Panel,
 	places: Vec<Place>,
+	/// Slots of the icons on the bar, and of those in its grid.
+	kept: Vec<u32>,
+	others: Vec<u32>,
 	groups: Vec<Group>,
 	hover: Option<Target>,
 	/// Has the keyboard.
@@ -80,8 +98,8 @@ struct Bar {
 }
 
 /// Clicks on it don't take the keyboard from another window.
-fn quiet_panel(class: &str, title: &str) -> Option<Panel> {
-	let panel = Panel::new(class, title, Some(on_bar_message)).ok()?;
+fn quiet_panel(class: &str, title: &str, handler: WNDPROC) -> Option<Panel> {
+	let panel = Panel::new(class, title, handler).ok()?;
 	// SAFETY: our own window.
 	unsafe {
 		let style = GetWindowLongPtrW(panel.window(), GWL_EXSTYLE);
@@ -96,10 +114,12 @@ fn quiet_panel(class: &str, title: &str) -> Option<Panel> {
 
 impl Bar {
 	fn new() -> Option<Self> {
-		let panel = quiet_panel("memphis-bar", "Bar")?;
+		let panel = quiet_panel("memphis-bar", "Bar", Some(on_bar_message))?;
 		Some(Self {
 			panel,
 			places: Vec::new(),
+			kept: Vec::new(),
+			others: Vec::new(),
 			groups: Vec::new(),
 			hover: None,
 			focus: None,
@@ -108,6 +128,11 @@ impl Bar {
 			top: 0,
 			scale: 1.0,
 		})
+	}
+
+	/// Of what is drawn, in pixels on the desktop.
+	fn left(&self) -> i32 {
+		self.bounds.x + (MARGIN as f32 * self.scale) as i32
 	}
 
 	fn target(&self, x: i32) -> Option<Target> {
@@ -156,6 +181,14 @@ impl App {
 			brightness: None,
 			charger_changed: None,
 			quick: Quick::default(),
+			_receiver: as_shell
+				.then(|| Receiver::new(Some(on_tray_message)))
+				.flatten(),
+			tray: Tray::default(),
+			looks: HashMap::new(),
+			grid: None,
+			label: None,
+			last_click: None,
 		}
 	}
 
@@ -185,6 +218,9 @@ impl App {
 			if let Some(bar) = self.bars.remove(&id) {
 				bar.close();
 			}
+			if self.grid.as_ref().is_some_and(|g| g.monitor == id) {
+				self.drop_grid();
+			}
 		}
 		let old = std::mem::replace(&mut self.state, state);
 		for at in 0..self.state.screens.len() {
@@ -196,12 +232,27 @@ impl App {
 	}
 
 	fn draw_all(&mut self) {
+		self.forget_closed();
 		for at in 0..self.state.screens.len() {
-			self.draw(at);
+			self.draw_bar(at);
 		}
 	}
 
 	fn draw(&mut self, at: usize) {
+		match self.forget_closed() {
+			true => self.draw_all(),
+			false => self.draw_bar(at),
+		}
+	}
+
+	fn draw_bar(&mut self, at: usize) {
+		// Of this monitor, and goes with the bar.
+		let id = self.state.screens[at].id;
+		let has_grid = self.grid.as_ref().is_some_and(|g| g.monitor == id);
+		if has_grid && self.state.screens[at].covered {
+			self.drop_grid();
+		}
+		let (kept, others) = self.sides();
 		let screen = &self.state.screens[at];
 		let bar = match self.bars.entry(screen.id) {
 			std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
@@ -226,11 +277,13 @@ impl App {
 		(bar.bounds, bar.scale) = (screen.bounds, scale);
 		bar.groups = groups(screen, &self.programs);
 		// What it was on can be gone.
+		(bar.kept, bar.others) = (kept, others);
 		bar.focus = bar.focus.map(|focus| match focus {
 			Target::App(app) if app >= bar.groups.len() => Target::Workspace(screen.active),
 			Target::Workspace(n) if screen.workspaces().iter().all(|(tab, _)| *tab != n) => {
 				Target::Workspace(screen.active)
 			}
+			Target::Kept(at) if at >= bar.kept.len() => Target::Status,
 			other => other,
 		});
 
@@ -245,10 +298,17 @@ impl App {
 				focused: group.is_focused(),
 			})
 			.collect();
+		let icons = views(&self.looks, &bar.kept);
 		let view = View {
 			theme: theme(),
 			screen,
 			apps: &apps,
+			tray: TrayView {
+				kept: &icons,
+				more: !bar.others.is_empty(),
+				open: has_grid,
+				scale,
+			},
 			status: self.status,
 			time: &self.clock.time,
 			date: &self.clock.date,
@@ -274,11 +334,20 @@ impl App {
 			places = view.places(canvas, size.w);
 		});
 		bar.places = places;
+		// Without space on the bar, they come first in the grid.
+		let shown = |p: &&Place| matches!(p.target, Target::Kept(_));
+		let shown = bar.places.iter().filter(shown).count();
+		let moved = bar.kept.split_off(shown);
+		bar.others.splice(0..0, moved);
 		bar.top = place.1;
 		let controls = (bar.places.iter())
 			.map(|p| {
 				let (id, name, status) = describe(p.target, screen, &apps, &bar.groups);
 				let (name, kind) = match p.target {
+					Target::Kept(at) => (
+						label_text(&self.tray, &self.looks, bar.kept[at]),
+						access::Kind::Button,
+					),
 					Target::Status => (self.status.describe(), access::Kind::Button),
 					Target::Clock => (
 						format!("{} {}", self.clock.time, self.clock.date),
@@ -312,6 +381,9 @@ impl App {
 		);
 		// SAFETY: a timer on our own window. Setting it again starts it over.
 		unsafe { SetTimer(Some(self.window), REST_TIMER, REST_AFTER_MS, None) };
+		if has_grid {
+			self.draw_grid();
+		}
 	}
 
 	/// Nothing changed for a while.
@@ -320,6 +392,12 @@ impl App {
 		let _ = unsafe { KillTimer(Some(self.window), REST_TIMER) };
 		for bar in self.bars.values_mut() {
 			bar.panel.rest();
+		}
+		if let Some(open) = &mut self.grid {
+			open.panel.rest();
+		}
+		if let Some((label, Some(_))) = &mut self.label {
+			label.rest();
 		}
 	}
 
@@ -338,17 +416,11 @@ impl App {
 			return;
 		}
 		if bar.hover.is_none() {
-			let mut track = TRACKMOUSEEVENT {
-				cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-				dwFlags: TME_LEAVE,
-				hwndTrack: window,
-				dwHoverTime: 0,
-			};
-			// SAFETY: `track` is a local.
-			let _ = unsafe { TrackMouseEvent(&mut track) };
+			track(window);
 		}
 		bar.hover = hover;
 		self.draw(at);
+		self.label_hovered();
 	}
 
 	pub fn mouse_left(&mut self, window: HWND) {
@@ -356,6 +428,7 @@ impl App {
 			&& bar.hover.take().is_some()
 		{
 			self.draw(at);
+			self.label_hovered();
 		}
 	}
 
@@ -366,7 +439,21 @@ impl App {
 
 	pub fn middle_clicked(&mut self, window: HWND, x: i32) -> Option<Command> {
 		let target = self.find(window)?.1.target(x)?;
+		if let Target::Kept(at) = target {
+			let slot = *self.find(window)?.1.kept.get(at)?;
+			self.click_icon(slot, Click::Middle, cursor());
+			return None;
+		}
 		self.close_window(window, target)
+	}
+
+	pub fn right_clicked(&mut self, window: HWND, x: i32) {
+		if let Some((_, bar)) = self.find(window)
+			&& let Some(Target::Kept(at)) = bar.target(x)
+			&& let Some(slot) = bar.kept.get(at).copied()
+		{
+			self.click_icon(slot, Click::Right, cursor());
+		}
 	}
 
 	/// From a screen reader, with the number of the control.
@@ -379,6 +466,10 @@ impl App {
 		let (at, bar) = self.find(window)?;
 		let app = match target {
 			Target::App(app) => bar.groups.get(app).cloned(),
+			_ => None,
+		};
+		let slot = match target {
+			Target::Kept(at) => bar.kept.get(at).copied(),
 			_ => None,
 		};
 		let screen = &self.state.screens[at];
@@ -394,6 +485,15 @@ impl App {
 			Target::Status => {
 				let id = screen.id;
 				self.toggle_quick(id);
+				None
+			}
+			Target::Arrow => {
+				let id = screen.id;
+				self.toggle_grid(id);
+				None
+			}
+			Target::Kept(_) => {
+				self.click_icon(slot?, Click::Left, cursor());
 				None
 			}
 			Target::More(_) | Target::Clock => None,
@@ -552,7 +652,11 @@ impl App {
 			return;
 		};
 		if self.popup.is_none() {
-			self.popup = quiet_panel("memphis-popup", "Volume and brightness");
+			self.popup = quiet_panel(
+				"memphis-popup",
+				"Volume and brightness",
+				Some(on_bar_message),
+			);
 		}
 		let Some(panel) = &mut self.popup else {
 			return;
@@ -622,7 +726,7 @@ impl App {
 	}
 
 	pub fn close(self) {
-		if let Some(panel) = &self.popup {
+		for panel in self.popup.iter().chain(self.label.iter().map(|(p, _)| p)) {
 			// SAFETY: our own window.
 			let _ = unsafe { DestroyWindow(panel.window()) };
 		}
@@ -630,6 +734,46 @@ impl App {
 			bar.close();
 		}
 	}
+}
+
+fn views<'a>(looks: &'a HashMap<u32, Look>, slots: &[u32]) -> Vec<IconView<'a>> {
+	(slots.iter())
+		.map(|slot| {
+			let look = looks.get(slot);
+			IconView {
+				// Only needed without a picture, and slow.
+				name: (look.filter(|l| l.image.is_none())).map_or("", Look::name),
+				image: look.and_then(|l| l.image.as_ref()),
+			}
+		})
+		.collect()
+}
+
+fn label_text(tray: &Tray, looks: &HashMap<u32, Look>, slot: u32) -> String {
+	let (Some(icon), Some(look)) = (tray.get(slot), looks.get(&slot)) else {
+		return String::new();
+	};
+	let (name, rest) = look.label(&icon.tip);
+	format!("{name} {rest}").trim_end().into()
+}
+
+fn cursor() -> (i32, i32) {
+	let mut at = POINT::default();
+	// SAFETY: `at` is a local.
+	let _ = unsafe { GetCursorPos(&mut at) };
+	(at.x, at.y)
+}
+
+/// Asks for a message when the mouse leaves.
+fn track(window: HWND) {
+	let mut track = TRACKMOUSEEVENT {
+		cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+		dwFlags: TME_LEAVE,
+		hwndTrack: window,
+		dwHoverTime: 0,
+	};
+	// SAFETY: `track` is a local.
+	let _ = unsafe { TrackMouseEvent(&mut track) };
 }
 
 /// Id, name and status for screen readers.
@@ -664,6 +808,8 @@ fn describe(
 			(format!("app-{}", groups[at].name), name, status)
 		}
 		Target::More(count) => ("more".into(), format!("{count} more apps"), ""),
+		Target::Arrow => ("tray".into(), "Tray icons".into(), ""),
+		Target::Kept(at) => (format!("tray-{at}"), String::new(), ""),
 		Target::Status => ("status".into(), String::new(), ""),
 		Target::Clock => ("clock".into(), String::new(), ""),
 	};

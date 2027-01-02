@@ -1,5 +1,10 @@
+use memphis_core::tray::cut_out;
 use windows::{
-	Win32::{Foundation::*, Graphics::Gdi::*, UI::Shell::*},
+	Win32::{
+		Foundation::*,
+		Graphics::Gdi::*,
+		UI::{Shell::*, WindowsAndMessaging::*},
+	},
 	core::{HSTRING, Result},
 };
 
@@ -16,6 +21,47 @@ pub fn load_icon(path: &HSTRING, pixels: i32) -> Result<Image> {
 			cy: pixels,
 		};
 		let bitmap = item.GetImage(size, SIIGBF_ICONONLY)?;
+		let image = read(bitmap);
+		let _ = DeleteObject(bitmap.into());
+		let mut image = image?;
+		premultiply(&mut image.pixels);
+		Ok(image)
+	}
+}
+
+/// What is in an icon that someone else owns, at its own size.
+pub fn icon_image(icon: HICON) -> Result<Image> {
+	// SAFETY: the bitmaps are ours, and freed after their last use.
+	unsafe {
+		let mut info = ICONINFO::default();
+		GetIconInfo(icon, &mut info)?;
+		let (mask, color) = (read(info.hbmMask), read(info.hbmColor));
+		let _ = DeleteObject(info.hbmMask.into());
+		let _ = DeleteObject(info.hbmColor.into());
+		let mut mask = mask?;
+		let mut image = match color {
+			Ok(color) => color,
+			// Without colors, they are in the lower half of the mask.
+			Err(_) => {
+				let half = mask.pixels.len() / 2;
+				Image {
+					width: mask.width,
+					height: mask.height / 2,
+					pixels: mask.pixels.split_off(half),
+				}
+			}
+		};
+		cut_out(&mut image.pixels, &mask.pixels);
+		Ok(image)
+	}
+}
+
+/// The pixels of a bitmap, from top to bottom.
+unsafe fn read(bitmap: HBITMAP) -> Result<Image> {
+	/// Nobody needs bigger ones, and an app could ask for a lot of memory.
+	const MOST: i32 = 1024;
+	// SAFETY: the buffer has the size the header says.
+	unsafe {
 		let mut info = BITMAP::default();
 		let known = GetObjectW(
 			bitmap.into(),
@@ -23,6 +69,9 @@ pub fn load_icon(path: &HSTRING, pixels: i32) -> Result<Image> {
 			Some((&raw mut info).cast()),
 		);
 		let (width, height) = (info.bmWidth, info.bmHeight.abs());
+		if known == 0 || !(1..=MOST).contains(&width) || !(1..=MOST).contains(&height) {
+			return Err(E_FAIL.into());
+		}
 		let mut pixels = vec![0; (width * height * 4) as usize];
 		let header = BITMAPINFOHEADER {
 			biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -48,11 +97,9 @@ pub fn load_icon(path: &HSTRING, pixels: i32) -> Result<Image> {
 			DIB_RGB_COLORS,
 		);
 		ReleaseDC(None, screen);
-		let _ = DeleteObject(bitmap.into());
-		if known == 0 || lines == 0 {
+		if lines == 0 {
 			return Err(E_FAIL.into());
 		}
-		premultiply(&mut pixels);
 		Ok(Image {
 			width: width as u32,
 			height: height as u32,
