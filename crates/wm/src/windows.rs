@@ -356,8 +356,14 @@ fn class_name(window: HWND) -> String {
 	text(|b| unsafe { GetClassNameW(window, b.as_mut_ptr(), b.len() as i32) })
 }
 
+/// Also explorer's taskbar, which can keep the keyboard without anyone using it.
 pub fn is_desktop(window: HWND) -> bool {
-	window.is_null() || window == desktop() || class_name(window) == WALLPAPER
+	let taskbar = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
+	let class = class_name(window);
+	window.is_null()
+		|| window == desktop()
+		|| class == WALLPAPER
+		|| taskbar.contains(&class.as_str())
 }
 
 /// Explorer's, or our wallpaper without explorer. Can be null.

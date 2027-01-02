@@ -52,9 +52,18 @@ Check 'fullscreen window is left alone' {
 	Open a | Out-Null; Open game full | Out-Null
 	Is game "0,0 $($screen.Bounds.Width)x$SH"; Is a $left
 }
-Check 'new windows get focus, but not from a game' {
-	'a', 'b', 'c' | % { Open $_ | Out-Null; Truly "focus is on $([U]::Title()), not $_" ([U]::Title() -eq $_) }
-	Open game full | Out-Null; Open d | Out-Null; Truly "focus is on $([U]::Title())" ([U]::Title() -eq 'game')
+Check 'new windows get focus' {
+	Open a | Out-Null; Click-At ($g + 60) ($g + 200)
+	'b', 'c' | % { Open-Background $_; Truly "focus is on $([U]::Title()), not $_" ([U]::Title() -eq $_) }
+}
+Check 'new windows get focus from the taskbar' {
+	Open a | Out-Null; Click-At ([int]($W / 5)) ($SH - 15)
+	Truly "the taskbar has no focus" ([U]::GetForegroundWindow() -eq [U]::FindWindow('Shell_TrayWnd', $null))
+	Open-Background b; Truly "focus is on $([U]::Title())" ([U]::Title() -eq 'b')
+}
+Check 'new windows get no focus from a game' {
+	Open a | Out-Null; Open game full | Out-Null; Click-At ([int]($W / 2)) ([int]($H / 2))
+	Open-Background b; Truly "focus is on $([U]::Title())" ([U]::Title() -eq 'game')
 }
 Check 'hidden taskbar gives more room' {
 	Open a | Out-Null; Is a $left

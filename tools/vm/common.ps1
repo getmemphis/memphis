@@ -85,6 +85,15 @@ function Open($title, $kind = 'normal', $width = 600) {
 	Start-Sleep -Milliseconds 600
 	$p
 }
+# Windows gives focus to whatever this script starts, but not to programs that
+# open by themselves.
+function Open-Background($title) {
+	$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "`"$win`" `"$title`" normal 600" }
+	$script:opened += Get-Process -Id $r.ProcessId
+	for ($i = 0; $i -lt 50 -and [U]::Find($title) -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 100 }
+	Start-Sleep -Milliseconds 600
+}
+function Click-At($x, $y) { [Windows.Forms.Cursor]::Position = New-Object Drawing.Point $x, $y; [U]::Click(); Start-Sleep -Milliseconds 300 }
 function Start-Wm { $script:wmp = Start-Process $Wm -PassThru; $null = $wmp.Handle; Start-Sleep -Milliseconds 1200 }
 function Close-All {
 	$script:opened | ? { -not $_.HasExited } | % { [U]::NtResumeProcess($_.Handle) | Out-Null; $_.Kill() }
