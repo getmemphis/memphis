@@ -48,6 +48,7 @@ struct Scene {
 	open: bool,
 	/// Something is dragged to the second place.
 	dragging: bool,
+	dots: bool,
 	status: Status,
 	hover: Option<Target>,
 	focus: Option<Target>,
@@ -63,6 +64,7 @@ impl Default for Scene {
 			tray: (0, false),
 			open: false,
 			dragging: false,
+			dots: false,
 			status: Status {
 				network: Network::Wifi,
 				volume: Some(Volume {
@@ -128,6 +130,7 @@ fn main() -> Result<()> {
 			"tray",
 			Scene {
 				tray: (2, true),
+				dots: true,
 				hover: Some(Target::Kept(1)),
 				..Scene::default()
 			},
@@ -246,7 +249,8 @@ fn show(look: &Look, scene: &Scene) -> Result<Image> {
 		})
 		.collect();
 	let pictures = pictures(look)?;
-	let kept: Vec<_> = (0..scene.tray.0).map(|i| icon(&pictures, i)).collect();
+	let mut kept: Vec<_> = (0..scene.tray.0).map(|i| icon(&pictures, i)).collect();
+	kept.iter_mut().for_each(|icon| icon.dot = scene.dots);
 	let mut view = View {
 		theme: look.theme,
 		screen: &screen,
@@ -254,6 +258,7 @@ fn show(look: &Look, scene: &Scene) -> Result<Image> {
 		tray: TrayView {
 			kept: &kept,
 			more: scene.tray.1,
+			dot: scene.dots,
 			open: scene.open,
 			scale: look.screen.scale(),
 			gap: None,
@@ -298,6 +303,7 @@ fn icon(pictures: &[Image], at: usize) -> IconView<'_> {
 		name: "steam",
 		image: pictures.get(at % (pictures.len() + 1)),
 		away: false,
+		dot: at.is_multiple_of(3),
 	}
 }
 
@@ -314,7 +320,8 @@ fn show_grid(
 	}
 	let (grid, scale) = (Grid::of(count), look.screen.scale());
 	preview::draw(look, grid::size(&grid), |canvas| {
-		grid::draw(canvas, &look.theme, scale, &grid, &icons, hover);
+		let focus = (count > 6).then_some(4);
+		grid::draw(canvas, &look.theme, scale, &grid, &icons, hover, focus);
 	})
 }
 

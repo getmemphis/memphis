@@ -28,6 +28,18 @@ pub struct IconView<'a> {
 	pub image: Option<&'a Image>,
 	/// It is being dragged, only its place is left.
 	pub away: bool,
+	/// A notification came.
+	pub dot: bool,
+}
+
+/// Around and in an icon.
+#[derive(Clone, Copy)]
+pub struct Colors {
+	pub text: u32,
+	pub outline: u32,
+	pub dot: u32,
+	/// What is behind the icon.
+	pub behind: u32,
 }
 
 /// With the shadow.
@@ -46,6 +58,7 @@ pub fn draw(
 	grid: &Grid,
 	icons: &[IconView],
 	hover: Option<usize>,
+	focus: Option<usize>,
 ) {
 	let (w, h) = grid.size();
 	let card = Rect {
@@ -69,6 +82,7 @@ pub fn draw(
 		name: "",
 		image: None,
 		away: true,
+		dot: false,
 	}];
 	let icons = if icons.is_empty() { &empty } else { icons };
 	for (at, icon) in icons.iter().enumerate() {
@@ -85,19 +99,50 @@ pub fn draw(
 				canvas.outline_rounded(cell, 10.0, 1.0, theme.text);
 			}
 		}
-		draw_icon(canvas, cell, scale, icon, (theme.text, theme.outline));
+		if focus == Some(at) {
+			canvas.outline_rounded(cell, 10.0, 2.0, theme.focus);
+		}
+		let colors = Colors {
+			text: theme.text,
+			outline: theme.outline,
+			dot: theme.bar().active,
+			behind: if hover == Some(at) {
+				theme.active
+			} else {
+				theme.card
+			},
+		};
+		draw_icon(canvas, cell, scale, icon, colors);
 	}
 }
 
-/// In the middle of `cell`, on whole pixels so it stays sharp. The colors are
-/// for text and for outlines.
-pub fn draw_icon(
-	canvas: &Canvas,
-	cell: Rect,
-	scale: f32,
-	icon: &IconView,
-	(text, outline): (u32, u32),
-) {
+/// In the middle of `cell`, on whole pixels so it stays sharp.
+pub fn draw_icon(canvas: &Canvas, cell: Rect, scale: f32, icon: &IconView, colors: Colors) {
+	draw_picture(canvas, cell, scale, icon, colors);
+	if icon.dot && !icon.away {
+		draw_dot(canvas, cell, colors);
+	}
+}
+
+/// At the top right of whatever is in the middle of `cell`.
+pub fn draw_dot(canvas: &Canvas, cell: Rect, colors: Colors) {
+	let edge = Rect {
+		x: cell.x + cell.w / 2.0 + 3.0,
+		y: cell.y + cell.h / 2.0 - 14.0,
+		w: 10.0,
+		h: 10.0,
+	};
+	canvas.fill_rounded(edge, 5.0, colors.behind);
+	let dot = Rect {
+		x: edge.x + 2.0,
+		y: edge.y + 2.0,
+		w: 6.0,
+		h: 6.0,
+	};
+	canvas.fill_rounded(dot, 3.0, colors.dot);
+}
+
+fn draw_picture(canvas: &Canvas, cell: Rect, scale: f32, icon: &IconView, colors: Colors) {
 	if icon.away {
 		let size = cell.w.min(cell.h) - 4.0;
 		let place = Rect {
@@ -106,7 +151,7 @@ pub fn draw_icon(
 			w: size,
 			h: size,
 		};
-		canvas.dashed_rounded(place, 8.0, 1.5, outline);
+		canvas.dashed_rounded(place, 8.0, 1.5, colors.outline);
 		return;
 	}
 	let Some(image) = icon.image else {
@@ -119,8 +164,8 @@ pub fn draw_icon(
 			w: 22.0,
 			h: 22.0,
 		};
-		canvas.outline_rounded(around, 5.0, 1.0, text);
-		canvas.text(&first, Font::NoteStrong, cell, Align::Center, text);
+		canvas.outline_rounded(around, 5.0, 1.0, colors.text);
+		canvas.text(&first, Font::NoteStrong, cell, Align::Center, colors.text);
 		return;
 	};
 	let (w, h) = (image.width as f32 / scale, image.height as f32 / scale);

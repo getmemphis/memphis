@@ -176,7 +176,7 @@ pub fn choose_folder(owner: HWND) -> Option<PathBuf> {
 /// Deletes what memphis itself saves there.
 pub fn remove_settings() -> io::Result<()> {
 	let folder = settings_folder();
-	for name in ["config.kdl", "history", "history.new"] {
+	for name in ["config.kdl", "history", "history.new", "tray", "tray.new"] {
 		match fs::remove_file(folder.join(name)) {
 			Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
 			_ => (),

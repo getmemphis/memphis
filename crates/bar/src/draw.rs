@@ -7,7 +7,7 @@ use memphis_core::{
 };
 use memphis_ui::{Align, Canvas, Font, Image, Rect};
 
-use crate::grid::{IconView, draw_icon};
+use crate::grid::{self, IconView, draw_dot, draw_icon};
 
 const TALL: f32 = HEIGHT as f32;
 const CORNER: f32 = 16.0;
@@ -40,6 +40,8 @@ pub struct TrayView<'a> {
 	pub kept: &'a [IconView<'a>],
 	/// Whether there are others.
 	pub more: bool,
+	/// Whether one of those has a dot.
+	pub dot: bool,
 	/// The grid is.
 	pub open: bool,
 	/// Where a dragged icon would go.
@@ -105,7 +107,7 @@ impl View<'_> {
 						cell,
 						self.tray.scale,
 						&self.tray.kept[at],
-						(colors.text, colors.faint),
+						self.icon_colors(&colors, place.target),
 					);
 				}
 				Target::Status => self.draw_status(canvas, &colors, &place),
@@ -177,6 +179,16 @@ impl View<'_> {
 		canvas.tile(&logo, at, 32.0, &self.theme, colors.text);
 	}
 
+	fn icon_colors(&self, colors: &BarColors, target: Target) -> grid::Colors {
+		let lit = self.hover == Some(target) || (self.tray.open && target == Target::Arrow);
+		grid::Colors {
+			text: colors.text,
+			outline: colors.faint,
+			dot: colors.active,
+			behind: if lit { colors.hover } else { colors.back },
+		}
+	}
+
 	fn draw_arrow(&self, canvas: &Canvas, colors: &BarColors, place: &Place) {
 		let arrow = match self.tray.open {
 			true => "M4.5 9L12 16.5L19.5 9",
@@ -184,6 +196,10 @@ impl View<'_> {
 		};
 		let at = (place.x + (place.w - 16.0) / 2.0, 20.0);
 		canvas.line_icon(&[shape(arrow, 0, false)], at, 16.0, colors.text, None);
+		if self.tray.dot {
+			let colors = self.icon_colors(colors, place.target);
+			draw_dot(canvas, area(place.x, place.w), colors);
+		}
 	}
 
 	fn draw_status(&self, canvas: &Canvas, colors: &BarColors, place: &Place) {

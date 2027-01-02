@@ -103,5 +103,33 @@ Check 'tray: a drag is no click' {
 	Truly "it heard $(Tray-Log)" (-not (Tray-Log))
 	[M]::Click($x, $y); Tray-Says '1 201,1 202'
 }
+Check 'tray: a notification sets the dot until the grid closes' {
+	function Status-Of($id) { (Controls | ? { $_.Current.AutomationId -like $id }).Current.ItemStatus }
+	Open-Tray 0 1 notice | Out-Null; Arrow-Is $true; Truly 'dot too early' (-not (Status-Of 'tray'))
+	Until 'no dot' { (Status-Of 'tray') -eq 'new notification' } 30
+	Open-Grid; [M]::Click((Arrow), $row); Grid-Is $false; Until 'dot stays' { -not (Status-Of 'tray') } 20
+}
+function Grid-Controls { @($A::FromHandle((Grid)).FindAll('Children', [Windows.Automation.Condition]::TrueCondition)) }
+function Grid-Focus-Is($want) { Until "focus is not on $want" { (Grid-Controls | ? { $_.Current.HasKeyboardFocus }).Current.Name -eq $want } 20 }
+Check 'tray: works with the keyboard' {
+	Open one | Out-Null; Open-Tray 4 4 menu | Out-Null; Arrow-Is $true
+	[U]::Press($Alt, 0x42); Title-Is 'Bar'; for ($i = 0; $i -lt 12 -and (Focused) -ne 'tray'; $i++) { [U]::Press(0x25) }; Focus-Is 'tray'
+	[U]::Press(13); Grid-Is $true; Title-Is 'Tray icons'; Grid-Focus-Is 'Tray test, icon 1'; Label-Is $true
+	[U]::Press(0x28); Grid-Focus-Is 'Tray test, icon 4'; [U]::Press(0x28); [U]::Press(0x26); [U]::Press(0x27); Grid-Focus-Is 'Tray test, icon 2'
+	[U]::Press(13); Tray-Says '2 401'; Grid-Is $true
+	[U]::Press(0x5d); Tray-Says '2 401,2 7b'; [U]::Press(0x10, 0x79); Tray-Says '2 401,2 7b,2 7b'
+	[U]::Press(27); Grid-Is $false; Title-Is 'Bar'; Focus-Is 'tray'; Label-Is $false
+	[U]::Press(13); Grid-Is $true; [U]::Press(0x50); Grid-Is $false; Kept-Is 4; Title-Is 'Bar'; Focus-Is 'tray-*'
+	[U]::Press(13); Tray-Says '2 401,2 7b,2 7b,4 401'
+	[U]::Press(0x50); Kept-Is 0; Focus-Is 'tray'; [U]::Press(27); Title-Is 'one'
+}
+Check 'tray: screen readers can use it' {
+	Open-Tray 4 2 | Out-Null; Arrow-Is $true; $arrow = Controls | ? { $_.Current.AutomationId -eq 'tray' }
+	Truly "arrow is called $($arrow.Current.Name)" ($arrow.Current.Name -eq 'Background apps')
+	$arrow.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Grid-Is $true
+	$all = Grid-Controls; $names = @($all | % { $_.Current.Name }) -join ' | '; Truly "has $names" ($names -eq 'Tray test, icon 1 | Tray test, icon 2')
+	$x, $y = Icon-At 1; Truly "at $($all[1].Current.BoundingRectangle)" ($all[1].Current.BoundingRectangle.Contains($x, $y))
+	$all[1].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Tray-Says '2 401'
+}
 if ($keptBefore) { Set-Content $keptFile $keptBefore -NoNewline } else { Remove-Item $keptFile -EA 0 }
 End-Shell

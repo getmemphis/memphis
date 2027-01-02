@@ -38,6 +38,9 @@ const CHARGER: Duration = Duration::from_secs(1);
 /// How long a popup stays after the last change.
 const POPUP_MS: u32 = 1500;
 
+/// What a yellow dot means, for screen readers.
+const NOTICE: &str = "new notification";
+
 /// Explorer usually takes care of these.
 const SOUND_KEYS: [VIRTUAL_KEY; 3] = [VK_VOLUME_MUTE, VK_VOLUME_DOWN, VK_VOLUME_UP];
 
@@ -304,7 +307,13 @@ impl App {
 			Target::Workspace(n) if screen.workspaces().iter().all(|(tab, _)| *tab != n) => {
 				Target::Workspace(screen.active)
 			}
-			Target::Kept(at) if at >= bar.kept.len() => Target::Status,
+			Target::Arrow if more => focus,
+			Target::Kept(at) if at < bar.kept.len() => focus,
+			Target::Arrow | Target::Kept(_) => match bar.kept.len() {
+				0 if more => Target::Arrow,
+				0 => Target::Status,
+				count => Target::Kept(count - 1),
+			},
 			other => other,
 		});
 
@@ -319,7 +328,7 @@ impl App {
 				focused: group.is_focused(),
 			})
 			.collect();
-		let icons = views(&self.looks, &bar.kept, away);
+		let icons = views(&self.tray, &self.looks, &bar.kept, away);
 		let view = View {
 			theme: theme(),
 			screen,
@@ -327,6 +336,7 @@ impl App {
 			tray: TrayView {
 				kept: &icons,
 				more,
+				dot: dots(&self.tray, &bar.others),
 				open: has_grid,
 				gap: drop_at,
 				scale,
@@ -364,12 +374,16 @@ impl App {
 		bar.top = place.1;
 		let controls = (bar.places.iter())
 			.map(|p| {
-				let (id, name, status) = describe(p.target, screen, &apps, &bar.groups);
+				if let Target::Kept(at) = p.target {
+					let (left, top) = (place.0 as f32 + p.x * scale, place.1 as f32);
+					let size = (p.w * scale, size.h * scale);
+					return icon_control(&self.tray, &self.looks, bar.kept[at], (left, top), size);
+				}
+				let (id, name, mut status) = describe(p.target, screen, &apps, &bar.groups);
+				if p.target == Target::Arrow && dots(&self.tray, &bar.others) {
+					status = NOTICE.into();
+				}
 				let (name, kind) = match p.target {
-					Target::Kept(at) => (
-						label_text(&self.tray, &self.looks, bar.kept[at]),
-						access::Kind::Button,
-					),
 					Target::Status => (self.status.describe(), access::Kind::Button),
 					Target::Clock => (
 						format!("{} {}", self.clock.time, self.clock.date),
@@ -533,8 +547,9 @@ impl App {
 				self.toggle_grid(id);
 				None
 			}
+			// With the keyboard or a screen reader, the mouse is elsewhere.
 			Target::Kept(_) => {
-				self.click_icon(slot?, Click::Left, cursor());
+				self.use_icon(slot?, Click::Enter);
 				None
 			}
 			Target::More(_) | Target::Clock => None,
@@ -595,6 +610,7 @@ impl App {
 			&& bar.focus.take().is_some()
 		{
 			self.draw(at);
+			self.label_hovered();
 		}
 	}
 
@@ -605,6 +621,7 @@ impl App {
 			// There may be no window that takes the keyboard.
 			bar.focus = None;
 			self.draw(at);
+			self.label_hovered();
 			return Some(Command::Leave);
 		}
 		let Some(focus) = bar.focus else {
@@ -619,7 +636,22 @@ impl App {
 			VK_TAB => bar::neighbour(&bar.places, focus, !back),
 			VK_HOME => bar.places.first().map(|p| p.target),
 			VK_END => bar.places.last().map(|p| p.target),
+			VK_RETURN | VK_SPACE if focus == Target::Arrow => {
+				let id = self.state.screens[at].id;
+				self.toggle_grid(id);
+				self.focus_grid();
+				return None;
+			}
 			VK_RETURN | VK_SPACE => return self.press(window, focus),
+			VK_P => {
+				if let Target::Kept(at) = focus
+					&& let Some(slot) = bar.kept.get(at).copied()
+				{
+					self.keep_or_remove(window, slot);
+					self.label_hovered();
+				}
+				return None;
+			}
 			VK_DELETE => return self.close_window(window, focus),
 			VK_UP | VK_DOWN if focus == Target::Status => {
 				let step = if key == VK_UP {
@@ -634,7 +666,18 @@ impl App {
 		};
 		bar.focus = to;
 		self.draw(at);
+		self.label_hovered();
 		None
+	}
+
+	/// The menu key or Shift+F10.
+	pub fn menu_key(&mut self, window: HWND) {
+		if let Some((_, bar)) = self.find(window)
+			&& let Some(Target::Kept(at)) = bar.focus
+			&& let Some(slot) = bar.kept.get(at).copied()
+		{
+			self.use_icon(slot, Click::Menu);
+		}
 	}
 
 	pub fn wheel(&mut self, window: HWND, delta: i16) {
@@ -777,7 +820,39 @@ impl App {
 	}
 }
 
-fn views<'a>(looks: &'a HashMap<u32, Look>, slots: &[u32], away: Option<u32>) -> Vec<IconView<'a>> {
+/// An icon for screen readers, with its place in pixels.
+fn icon_control(
+	tray: &Tray,
+	looks: &HashMap<u32, Look>,
+	slot: u32,
+	(left, top): (f32, f32),
+	(width, height): (f32, f32),
+) -> access::Control {
+	access::Control {
+		id: format!("tray-{slot}"),
+		name: label_text(tray, looks, slot),
+		status: if dots(tray, &[slot]) { NOTICE } else { "" }.into(),
+		kind: access::Kind::Button,
+		place: access::Place {
+			left: left.into(),
+			top: top.into(),
+			width: width.into(),
+			height: height.into(),
+		},
+	}
+}
+
+/// Whether one of them has a notification.
+fn dots(tray: &Tray, slots: &[u32]) -> bool {
+	(slots.iter()).any(|slot| tray.get(*slot).is_some_and(|icon| icon.dot))
+}
+
+fn views<'a>(
+	tray: &Tray,
+	looks: &'a HashMap<u32, Look>,
+	slots: &[u32],
+	away: Option<u32>,
+) -> Vec<IconView<'a>> {
 	(slots.iter())
 		.map(|slot| {
 			let look = looks.get(slot);
@@ -786,6 +861,7 @@ fn views<'a>(looks: &'a HashMap<u32, Look>, slots: &[u32], away: Option<u32>) ->
 				name: (look.filter(|l| l.image.is_none())).map_or("", Look::name),
 				image: look.and_then(|l| l.image.as_ref()),
 				away: away == Some(*slot),
+				dot: dots(tray, &[*slot]),
 			}
 		})
 		.collect()
@@ -796,7 +872,10 @@ fn label_text(tray: &Tray, looks: &HashMap<u32, Look>, slot: u32) -> String {
 		return String::new();
 	};
 	let (name, rest) = look.label(&icon.tip);
-	format!("{name} {rest}").trim_end().into()
+	match rest.as_str() {
+		"" => name,
+		rest => format!("{name}, {rest}"),
+	}
 }
 
 fn cursor() -> (i32, i32) {
@@ -850,8 +929,9 @@ fn describe(
 			(format!("app-{}", groups[at].name), name, status)
 		}
 		Target::More(count) => ("more".into(), format!("{count} more apps"), ""),
-		Target::Arrow => ("tray".into(), "Tray icons".into(), ""),
-		Target::Kept(at) => (format!("tray-{at}"), String::new(), ""),
+		Target::Arrow => ("tray".into(), "Background apps".into(), ""),
+		// Filled in by the caller.
+		Target::Kept(_) => Default::default(),
 		Target::Status => ("status".into(), String::new(), ""),
 		Target::Clock => ("clock".into(), String::new(), ""),
 	};

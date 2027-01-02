@@ -335,6 +335,20 @@ impl Grid {
 		}
 	}
 
+	/// Where an arrow key goes from here, as columns and rows. Stops at the
+	/// edges.
+	pub fn step(&self, from: usize, (x, y): (i32, i32)) -> usize {
+		// It can have gone in the meantime.
+		let from = from.min(self.icons.saturating_sub(1));
+		let move_by = |at: usize, by: i32, most: usize| {
+			(at.checked_add_signed(by as isize)).filter(|to| *to < most)
+		};
+		let column = move_by(from % self.columns, x, self.columns);
+		let row = move_by(from / self.columns, y, self.rows);
+		let to = column.zip(row).map(|(c, r)| r * self.columns + c);
+		to.filter(|to| *to < self.icons).unwrap_or(from)
+	}
+
 	/// Which icon is there.
 	pub fn at(&self, x: f32, y: f32) -> Option<usize> {
 		(0..self.icons).find(|at| {
@@ -892,5 +906,28 @@ mod tests {
 		assert_eq!(tray.split(&all), (vec![at], vec![]));
 		let back = slot(tray.apply(Request::Add(plain(id(2, 1))), "gone.exe"));
 		assert_eq!(tray.split(&all), (vec![back, at], vec![]));
+	}
+
+	#[test]
+	fn arrow_keys_stop_at_the_edges_of_the_grid() {
+		// 0 1 2
+		// 3 4
+		let grid = Grid::of(5);
+		for (from, step, to) in [
+			(0, (1, 0), 1),
+			(2, (1, 0), 2),
+			(0, (-1, 0), 0),
+			(3, (-1, 0), 3),
+			(4, (1, 0), 4),
+			(1, (0, 1), 4),
+			(2, (0, 1), 2),
+			(4, (0, 1), 4),
+			(4, (0, -1), 1),
+			(1, (0, -1), 1),
+			(9, (-1, 0), 3),
+		] {
+			assert_eq!(grid.step(from, step), to, "{from} {step:?}");
+		}
+		assert_eq!(Grid::of(0).step(0, (1, 0)), 0);
 	}
 }

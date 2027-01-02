@@ -313,6 +313,10 @@ pub unsafe extern "system" fn on_bar_message(
 				tell_wm(command);
 			}
 		}
+		// The right mouse button is handled above, so it is from a key.
+		WM_CONTEXTMENU => {
+			with_app(|app| app.menu_key(window));
+		}
 		// Alt+F4 while it has the keyboard.
 		WM_CLOSE => (),
 		WM_KILLFOCUS => {
@@ -362,6 +366,23 @@ pub unsafe extern "system" fn on_grid_message(
 		WM_MOUSELEAVE => {
 			with_app(|app| app.grid_left());
 			return LRESULT(0);
+		}
+		WM_KEYDOWN => {
+			// SAFETY: always works.
+			let back = unsafe { GetKeyState(i32::from(VK_SHIFT.0)) } < 0;
+			with_app(|app| app.grid_key(VIRTUAL_KEY(wparam.0 as u16), back));
+			return LRESULT(0);
+		}
+		WM_CONTEXTMENU => {
+			with_app(|app| app.grid_menu());
+			return LRESULT(0);
+		}
+		access::PRESSED => {
+			with_app(|app| app.grid_pressed(wparam.0));
+			return LRESULT(0);
+		}
+		WM_GETOBJECT if lparam.0 as i32 == UiaRootObjectId => {
+			return access::provide(window, wparam, lparam);
 		}
 		WM_LBUTTONDOWN => {
 			with_app(|app| app.grid_down(window, x, y));
