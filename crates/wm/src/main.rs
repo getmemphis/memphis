@@ -14,7 +14,13 @@ mod wallpaper;
 mod watch;
 mod windows;
 
-use std::{cell::RefCell, env, mem, panic, process::ExitCode, ptr, time::Duration};
+use std::{
+	cell::{Cell, RefCell},
+	env, mem, panic,
+	process::ExitCode,
+	ptr,
+	time::Duration,
+};
 
 use memphis_core::{
 	config::{Config, DEFAULT},
@@ -68,6 +74,8 @@ struct App {
 
 thread_local! {
 	static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+	/// Monitors, scaling or theme changed, and nothing took that in yet.
+	static SYSTEM_CHANGED: Cell<bool> = const { Cell::new(false) };
 }
 
 fn main() -> ExitCode {
@@ -266,6 +274,15 @@ impl App {
 		}
 	}
 
+	fn take_in_system(&mut self) -> bool {
+		let changed = SYSTEM_CHANGED.take();
+		if changed {
+			self.bar.reserve();
+			self.manager.refresh_system();
+		}
+		changed
+	}
+
 	fn use_shortcuts(&mut self, window: HWND) {
 		// The old ones have to go first, or they'd be in the way.
 		self.hotkeys = None;
@@ -331,7 +348,12 @@ fn with_app(window: HWND, change: impl FnOnce(&mut App)) {
 			return (false, None);
 		};
 		change(app);
-		let pending = app.manager.lay_out();
+		app.take_in_system();
+		let mut pending = app.manager.lay_out();
+		// It can also change in the middle of laying out.
+		if app.take_in_system() {
+			pending |= app.manager.lay_out();
+		}
 		let in_game = app.manager.in_game();
 		if let Some(hotkeys) = &mut app.hotkeys {
 			hotkeys.set_in_game(in_game);
@@ -408,10 +430,8 @@ unsafe extern "system" fn on_message(
 		}
 		WM_HOTKEY => with_app(window, |app| app.press(window, wparam)),
 		WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_DPICHANGED => {
-			with_app(window, |app| {
-				app.bar.reserve();
-				app.manager.refresh_system();
-			});
+			SYSTEM_CHANGED.set(true);
+			with_app(window, |_| ());
 		}
 		// Windows is shutting down. Someone could still cancel that, without
 		// anything left to bring parked windows back.
