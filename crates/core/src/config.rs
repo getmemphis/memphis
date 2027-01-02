@@ -514,7 +514,10 @@ fn pixels(node: &KdlNode, value: &KdlValue) -> Parsed<i32> {
 		Some(n) if (0..=MAX_PIXELS).contains(&n) => Ok(n),
 		_ => mistake(
 			node,
-			format!("{} needs a number from 0 up", node.name().value()),
+			format!(
+				"{} needs a number from 0 to {MAX_PIXELS}",
+				node.name().value()
+			),
 		),
 	}
 }
@@ -705,6 +708,12 @@ mod tests {
 			bind("Mod+T { move-column-to-workspace 9; }").action,
 			Action::MoveColumnToWorkspace(9)
 		);
+	}
+
+	#[test]
+	fn numbers_that_are_too_big_say_the_limit() {
+		let error = Config::parse("layout {\n\tgaps 10001\n}").unwrap_err();
+		assert_eq!(error.message, "gaps needs a number from 0 to 10000");
 	}
 
 	#[test]
