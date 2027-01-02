@@ -109,6 +109,9 @@ unsafe extern "system" {
 
 const SND_MEMORY: u32 = 0x0004;
 const SND_ASYNC: u32 = 0x0001;
+/// Cutting off many sounds in a row keeps memory, so one that plays may finish.
+const SND_NOSTOP: u32 = 0x0010;
+
 /// Plays a built-in effect without blocking the shell.
 pub fn play(effect: Effect) {
 	let data = effect.data();
@@ -118,7 +121,7 @@ pub fn play(effect: Effect) {
 		let _ = PlaySoundW(
 			data.as_ptr().cast(),
 			std::ptr::null_mut(),
-			SND_MEMORY | SND_ASYNC,
+			SND_MEMORY | SND_ASYNC | SND_NOSTOP,
 		);
 	}
 }
