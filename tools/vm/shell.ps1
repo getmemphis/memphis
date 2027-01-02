@@ -18,7 +18,18 @@ $ours = "`"$root\memphis.exe`" --shell"
 
 function Shell { (Get-ItemProperty $winlogon).Shell }
 function Shell-Is($want) { Truly "Shell is [$(Shell)]" ((Shell) -eq $want) }
-function Taskbar { [U]::FindWindow('Shell_TrayWnd', [NullString]::Value) -ne [IntPtr]::Zero }
+function Taskbar { [U]::GetShellWindow() -ne [IntPtr]::Zero }
+# A window like the one the bar gets tray icons with. It is no reason to
+# believe that explorer runs.
+function Open-Tray-Window {
+	Set-Content "$env:TEMP\mc-tray.ps1" @'
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class W { [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct C { public int s; public IntPtr p; public int a, b; public IntPtr i, n, c, r; public string m, k; } [DllImport("user32", CharSet = CharSet.Unicode)] static extern ushort RegisterClassW(ref C c); [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandleW(string n); [DllImport("kernel32")] static extern IntPtr GetProcAddress(IntPtr m, string n); [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowExW(int e, string c, string t, uint s, int x, int y, int w, int h, IntPtr p, IntPtr m, IntPtr i, IntPtr l); public static IntPtr Make() { var c = new C { p = GetProcAddress(GetModuleHandleW("user32.dll"), "DefWindowProcW"), k = "Shell_TrayWnd" }; RegisterClassW(ref c); return CreateWindowExW(0x88, c.k, null, 0x80000000, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero); } }'
+[W]::Make(); [Windows.Forms.Application]::Run()
+'@
+	$script:tray = Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList '-STA', '-ExecutionPolicy', 'Bypass', '-File', "$env:TEMP\mc-tray.ps1"
+	Until 'the tray window is there' 15 { [U]::FindWindow('Shell_TrayWnd', [NullString]::Value) -ne [IntPtr]::Zero }
+}
 function Until($what, $seconds, [scriptblock]$test) {
 	$t = [Diagnostics.Stopwatch]::StartNew()
 	while ($t.Elapsed.TotalSeconds -lt $seconds) { if (& $test) { return }; Start-Sleep -Milliseconds 100 }
@@ -89,10 +100,10 @@ switch ($Phase) {
 		}
 		Check 'crash: memphis.exe comes back' {
 			Open a | Out-Null; Open b | Out-Null; Start-Sleep 21
-			$old = Pid-Of memphis; $wm = Pid-Of memphis-wm; Stop-Process -Id $old -Force
+			$old = Pid-Of memphis; $wm = Pid-Of memphis-wm; $ranBefore = Ran; Stop-Process -Id $old -Force
 			Until 'both are new' 15 { (All-Run) -and (Pid-Of memphis) -ne $old -and (Pid-Of memphis-wm) -ne $wm }
 			Is a $left; Is b $right; Start-Sleep 2
-			Truly 'taskbar opened' (-not (Taskbar)); Truly "ran again: $(Ran)" ((Ran) -eq 'plain spaces startup variable')
+			Truly 'taskbar opened' (-not (Taskbar)); Truly "ran $ranBefore, then $(Ran)" ($ranBefore -and (Ran) -eq $ranBefore)
 		}
 	}
 	alone {
@@ -115,16 +126,17 @@ switch ($Phase) {
 	}
 	quit {
 		Check 'quit: opens explorer and keeps the setting' {
-			Until 'everything runs' 15 { All-Run }; Start-Process C:\Users
+			Until 'everything runs' 15 { All-Run }; Open-Tray-Window; Start-Process C:\Users
 			Until 'folder opens' 10 { [U]::FindWindow('CabinetWClass', [NullString]::Value) -ne [IntPtr]::Zero }; Start-Sleep 1
 			[U]::Press(0x12, 0x10, 0x45); Until 'taskbar opens' 30 { Taskbar }; Until 'memphis ends' 5 { -not (Pid-Of memphis) }
 			Shell-Is $ours
 		}
+		$tray.Kill()
 	}
 	again { Check 'again: the next sign-in is memphis' { Until 'everything runs' 15 { All-Run }; Truly 'taskbar is open' (-not (Taskbar)) } }
 	off { Check 'off: turns off in the launcher' { Power 0x12 stop; Message-Says 'is back from the next sign-in on'; Shell-Is $null; Truly 'memphis ended' (All-Run) } }
 	plain { Check 'plain: the next sign-in is explorer' { Until 'taskbar opens' 20 { Taskbar }; Truly 'memphis runs' (-not (Pid-Of memphis)) } }
-	broken { Check 'broken: prepares a crashing version' { Get-Process memphis* | Stop-Process -Force; Start-Sleep 1; Use $goodVersion $Good; Use $badVersion $Bad $goodVersion; Set-ItemProperty $winlogon Shell $ours } }
+	broken { Check 'broken: prepares a crashing version' { Get-Process memphis* | Stop-Process -Force; Start-Sleep 1; Remove-Item "$ran\*"; Use $goodVersion $Good; Use $badVersion $Bad $goodVersion; Set-ItemProperty $winlogon Shell $ours } }
 	rolled-back {
 		Check 'rolled-back: runs the previous version' {
 			Until 'everything runs' 30 { All-Run }; Truly "current is $(Get-Content "$root\current")" ((Get-Content "$root\current") -eq $goodVersion)

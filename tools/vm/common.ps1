@@ -12,6 +12,7 @@ public static class U {
 	[DllImport("user32")] public static extern int GetDpiForWindow(IntPtr w);
 	[DllImport("user32")] public static extern bool ShowWindowAsync(IntPtr w, int c);
 	[DllImport("user32")] public static extern IntPtr GetForegroundWindow();
+	[DllImport("user32")] public static extern IntPtr GetShellWindow();
 	[DllImport("user32")] public static extern bool SetProcessDpiAwarenessContext(IntPtr c);
 	[DllImport("ntdll")] public static extern int NtSuspendProcess(IntPtr p);
 	[DllImport("ntdll")] public static extern int NtResumeProcess(IntPtr p);

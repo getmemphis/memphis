@@ -117,7 +117,7 @@ Check 'follows the text size' {
 Check 'gives the space back' {
 	[U]::PostMessage([U]::FindWindow('memphis', 'memphis'), 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
 	Until 'wm still runs' { $wmp.HasExited }; Until 'bar still runs' { -not (Get-Process memphis-bar -EA 0) }
-	Until 'no explorer' { [U]::FindWindow('Shell_TrayWnd', [NullString]::Value) -ne [IntPtr]::Zero } 100
+	Until 'no explorer' { [U]::GetShellWindow() -ne [IntPtr]::Zero } 100
 	Truly "work area is $([M]::Work())" ([M]::Work() -ne $reserved)
 }
 End-Shell
