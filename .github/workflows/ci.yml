@@ -1,15 +1,11 @@
 name: ci
 
 on:
+  # No paths here: a required check that never starts blocks the pull request.
   pull_request:
-    # A test reads the design language, so it counts as code.
-    paths:
-      - '**'
-      - '!docs/**'
-      - '!**.md'
-      - 'docs/design-language/Memphis Design Language.md'
   push:
     branches: [main]
+    # Keep in step with the changes job.
     paths:
       - '**'
       - '!docs/**'
@@ -28,7 +24,36 @@ env:
   target: x86_64-pc-windows-gnu
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      # A test reads the design language, so it counts as code.
+      - id: files
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          url: repos/${{ github.repository }}/pulls/${{ github.event.number }}/files
+        run: |
+          files=$(gh api --paginate "$url" --jq '.[] | .filename, .previous_filename // empty')
+          code=false
+          while IFS= read -r file; do
+            case $file in
+              'docs/design-language/Memphis Design Language.md') code=true ;;
+              docs/*|*.md) ;;
+              *) code=true ;;
+            esac
+          done <<< "$files"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   check:
+    needs: changes
+    # Skipped counts as passed, so only skip when it's certain.
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -45,6 +70,9 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets --target "$target" -- -D warnings
 
   updates:
+    needs: changes
+    # Skipped counts as passed, so only skip when it's certain.
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
