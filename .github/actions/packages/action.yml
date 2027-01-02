@@ -1,0 +1,26 @@
+name: packages
+description: Installs Ubuntu packages and keeps the downloads, since the mirror can be very slow
+
+inputs:
+  install:
+    description: Package names with spaces in between
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - id: image
+      shell: bash
+      run: echo "version=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+    - id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/packages
+        key: packages-${{ inputs.install }}-${{ steps.image.outputs.version }}
+        # After an image update most of them are still the same.
+        restore-keys: packages-${{ inputs.install }}-
+    - shell: bash
+      env:
+        packages: ${{ inputs.install }}
+        complete: ${{ steps.cache.outputs.cache-hit }}
+      run: '"$GITHUB_ACTION_PATH/install.sh"'

@@ -35,7 +35,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mingw-w64
+      - uses: ./.github/actions/packages
+        with:
+          install: gcc-mingw-w64-x86-64-win32
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt --target "$target"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --all --check
@@ -49,7 +51,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mingw-w64 zip libarchive-tools wine wine64
+      - uses: ./.github/actions/packages
+        with:
+          install: gcc-mingw-w64-x86-64-win32 zip libarchive-tools wine wine64
       # Ubuntu's minisign is too old for the test.
       - name: install minisign
         env:
