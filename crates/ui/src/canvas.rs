@@ -219,6 +219,31 @@ impl Canvas<'_> {
 		}
 	}
 
+	/// The same with dashes, for places where something can go.
+	pub fn dashed_rounded(&self, rect: Rect, corner: f32, width: f32, color: u32) {
+		let half = width / 2.0;
+		let line = Rect {
+			x: rect.x + half,
+			y: rect.y + half,
+			w: rect.w - width,
+			h: rect.h - width,
+		};
+		let dashes = D2D1_STROKE_STYLE_PROPERTIES {
+			dashStyle: D2D1_DASH_STYLE_CUSTOM,
+			miterLimit: 1.0,
+			..Default::default()
+		};
+		// SAFETY: plain COM calls.
+		unsafe {
+			let style = self.tools.d2d.CreateStrokeStyle(&dashes, Some(&[3.0, 2.0]));
+			if let (Some(brush), Ok(style)) = (self.brush(color), style) {
+				let line = rounded(line, corner - half);
+				self.target
+					.DrawRoundedRectangle(&line, &brush, width, &style);
+			}
+		}
+	}
+
 	/// Nothing outside of `rect` is drawn by `draw`.
 	pub fn clipped(&self, rect: Rect, draw: impl FnOnce()) {
 		// SAFETY: always taken back below.

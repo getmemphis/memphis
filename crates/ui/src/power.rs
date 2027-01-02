@@ -34,7 +34,7 @@ pub fn run(how: Power) -> Result<()> {
 }
 
 fn end(how: EXIT_WINDOWS_FLAGS) -> Result<()> {
-	if !shell::taskbar_is_open() && !may_end(how == EWX_LOGOFF) {
+	if !shell::explorer_is_shell() && !may_end(how == EWX_LOGOFF) {
 		return Ok(());
 	}
 	may_shut_down()?;

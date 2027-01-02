@@ -77,8 +77,8 @@ Check 'closes memphis before installing again' {
 Check 'uninstalls while it is open, with the settings' {
 	Clean
 	Install -Now; Until 'not open' { Get-Process memphis-wm -EA 0 }
-	Until 'no config' { Test-Path "$settings\config.kdl" }; Uninstall $false; Nothing-Left
-	Truly 'settings are still there' (-not (Test-Path "$settings\config.kdl")); Truly 'no desktop' (Get-Process explorer -EA 0)
+	Until 'no config' { Test-Path "$settings\config.kdl" }; Set-Content "$settings\tray" 'app.exe'; Uninstall $false; Nothing-Left
+	Truly 'settings are still there' (-not (Get-ChildItem $settings -EA 0 | ? Name -in 'config.kdl', 'tray')); Truly 'no desktop' (Get-Process explorer -EA 0)
 }
 Check 'as the shell, and back' {
 	Clean

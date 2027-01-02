@@ -7,16 +7,19 @@ mod app;
 mod appbar;
 mod clock;
 mod draw;
+mod grid;
 mod icons;
 mod popup;
 mod quick;
 mod status;
+mod tray;
 
 use std::{cell::RefCell, env, process::ExitCode};
 
 use memphis_core::{
 	bar::{Command, State},
 	quick::{AWAKE, OPENED},
+	tray::Click,
 };
 use memphis_ui::{
 	Panel, access,
@@ -52,6 +55,7 @@ const QUICK: u32 = WM_APP + 7;
 const CLOCK_TIMER: usize = 1;
 const REST_TIMER: usize = 2;
 const POPUP_TIMER: usize = 3;
+const GRID_TIMER: usize = 4;
 
 /// Marks our own texts in WM_COPYDATA, in both directions.
 const TEXT: usize = 0x6d62;
@@ -242,6 +246,9 @@ unsafe extern "system" fn on_message(
 		WM_TIMER if wparam.0 == POPUP_TIMER => {
 			with_app(|app| app.hide_popup());
 		}
+		WM_TIMER if wparam.0 == GRID_TIMER => {
+			with_app(|app| app.watch_grid());
+		}
 		WM_HOTKEY => {
 			with_app(|app| app.sound_key(VIRTUAL_KEY(wparam.0 as u16)));
 		}
@@ -279,6 +286,12 @@ pub unsafe extern "system" fn on_bar_message(
 		WM_MOUSELEAVE => {
 			with_app(|app| app.mouse_left(window));
 		}
+		WM_LBUTTONDOWN => {
+			with_app(|app| app.mouse_down(window, x));
+		}
+		WM_CAPTURECHANGED => {
+			with_app(|app| app.let_go());
+		}
 		WM_LBUTTONUP => {
 			if let Some(command) = with_app(|app| app.clicked(window, x)).flatten() {
 				tell_wm(command);
@@ -289,6 +302,9 @@ pub unsafe extern "system" fn on_bar_message(
 				tell_wm(command);
 			}
 		}
+		WM_RBUTTONUP => {
+			with_app(|app| app.right_clicked(window, x));
+		}
 		WM_KEYDOWN => {
 			// SAFETY: always works.
 			let back = unsafe { GetKeyState(i32::from(VK_SHIFT.0)) } < 0;
@@ -296,6 +312,10 @@ pub unsafe extern "system" fn on_bar_message(
 			if let Some(command) = with_app(|app| app.key(window, key, back)).flatten() {
 				tell_wm(command);
 			}
+		}
+		// The right mouse button is handled above, so it is from a key.
+		WM_CONTEXTMENU => {
+			with_app(|app| app.menu_key(window));
 		}
 		// Alt+F4 while it has the keyboard.
 		WM_CLOSE => (),
@@ -320,4 +340,86 @@ pub unsafe extern "system" fn on_bar_message(
 		_ => return unsafe { DefWindowProcW(window, message, wparam, lparam) },
 	}
 	LRESULT(0)
+}
+
+/// For the grid of tray icons.
+///
+/// # Safety
+/// Only Windows may call this.
+pub unsafe extern "system" fn on_grid_message(
+	window: HWND,
+	message: u32,
+	wparam: WPARAM,
+	lparam: LPARAM,
+) -> LRESULT {
+	let (x, y) = (lparam.0 as i16 as i32, (lparam.0 >> 16) as i16 as i32);
+	let click = match message {
+		WM_LBUTTONUP => Click::Left,
+		WM_RBUTTONUP => Click::Right,
+		WM_MBUTTONUP => Click::Middle,
+		// Clicks never take the keyboard from a window.
+		WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+		WM_MOUSEMOVE => {
+			with_app(|app| app.grid_moved(window, x, y));
+			return LRESULT(0);
+		}
+		WM_MOUSELEAVE => {
+			with_app(|app| app.grid_left());
+			return LRESULT(0);
+		}
+		WM_KEYDOWN => {
+			// SAFETY: always works.
+			let back = unsafe { GetKeyState(i32::from(VK_SHIFT.0)) } < 0;
+			with_app(|app| app.grid_key(VIRTUAL_KEY(wparam.0 as u16), back));
+			return LRESULT(0);
+		}
+		WM_CONTEXTMENU => {
+			with_app(|app| app.grid_menu());
+			return LRESULT(0);
+		}
+		access::PRESSED => {
+			with_app(|app| app.grid_pressed(wparam.0));
+			return LRESULT(0);
+		}
+		WM_GETOBJECT if lparam.0 as i32 == UiaRootObjectId => {
+			return access::provide(window, wparam, lparam);
+		}
+		WM_LBUTTONDOWN => {
+			with_app(|app| app.grid_down(window, x, y));
+			return LRESULT(0);
+		}
+		WM_CAPTURECHANGED => {
+			with_app(|app| app.let_go());
+			return LRESULT(0);
+		}
+		WM_CLOSE => return LRESULT(0),
+		// SAFETY: passes on what Windows gave us.
+		_ => return unsafe { DefWindowProcW(window, message, wparam, lparam) },
+	};
+	with_app(|app| app.grid_clicked(x, y, click));
+	LRESULT(0)
+}
+
+/// For the window that gets tray icons.
+///
+/// # Safety
+/// Only Windows may call this.
+pub unsafe extern "system" fn on_tray_message(
+	window: HWND,
+	message: u32,
+	wparam: WPARAM,
+	lparam: LPARAM,
+) -> LRESULT {
+	match message {
+		WM_COPYDATA => {
+			// SAFETY: straight from the message.
+			let data = unsafe { tray::data(lparam) };
+			let done = data.and_then(|data| with_app(|app| app.icon_changed(data)));
+			LRESULT(done.unwrap_or(false).into())
+		}
+		// Anyone can send it.
+		WM_CLOSE => LRESULT(0),
+		// SAFETY: passes on what Windows gave us.
+		_ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
+	}
 }

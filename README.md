@@ -24,7 +24,7 @@ the plan: tiling windows, workspaces, a launcher and a little bar, all from the 
 | replacing the windows desktop | yes, if you're brave |
 | the bar and quick settings | yes |
 | picking a wifi network, pairing bluetooth things | yes |
-| the tray | not yet |
+| tray icons | yes, when memphis replaces the windows desktop |
 
 ## <img src="assets/icons/tile/snapping.svg" width="30" align="top" alt=""> how it works
 
@@ -102,7 +102,9 @@ click an app to go to it, click again for its next window, middle click to close
 
 click those icons, or press <kbd>alt</kbd> + <kbd>a</kbd>, for quick settings: volume and where the sound comes out, brightness, dark mode, picking a wifi network, pairing bluetooth things, and restarting or shutting down. there's also a little cup that keeps your pc awake until you quit memphis.
 
-no mouse? <kbd>alt</kbd> + <kbd>b</kbd>, then the arrow keys. <kbd>enter</kbd> opens, <kbd>delete</kbd> closes a window, <kbd>esc</kbd> goes back.
+when memphis replaces the windows desktop, apps that hide in the tray live behind the little arrow. drag one onto the bar to keep it there, and back to put it away. a yellow dot means it has something to tell you.
+
+no mouse? <kbd>alt</kbd> + <kbd>b</kbd>, then the arrow keys. <kbd>enter</kbd> opens, <kbd>delete</kbd> closes a window, <kbd>p</kbd> keeps a tray icon on the bar or puts it away, <kbd>esc</kbd> goes back.
 
 you get it when memphis replaces the windows desktop. to have it next to the normal taskbar too, or never:
 
@@ -215,7 +217,7 @@ tools/e2e.sh            # real updates, under wine
 tools/package.sh dist/x # the exes, setup and the zip
 ```
 
-`tools/vm` has checks for tiling, shortcuts, the launcher, the bar, quick settings, the wallpaper, setup and running as the shell that need a real windows.
+`tools/vm` has checks for tiling, shortcuts, the launcher, the bar, the tray, quick settings, the wallpaper, setup and running as the shell that need a real windows.
 
 <a id="hi"></a>
 

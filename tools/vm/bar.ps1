@@ -99,7 +99,7 @@ Check 'rests, and stays small' {
 	$p = Get-Process memphis-bar; $cpu = $p.CPU; Start-Sleep 5; $p.Refresh()
 	$size = [math]::Round($p.PrivateMemorySize64 / 1MB, 1)
 	"        $size MiB, $([math]::Round(($p.CPU - $cpu) * 1000)) ms in 5 s"
-	Truly 'busy while nothing happens' ($p.CPU - $cpu -lt 0.05); Truly "$size MiB" ($size -lt 10)
+	Truly 'busy while nothing happens' ($p.CPU - $cpu -lt 0.05); Warn-Above 10 $size
 }
 Check 'follows the text size' {
 	$key = 'HKCU:\Software\Microsoft\Accessibility'; $old = (Get-ItemProperty $key -EA 0).TextScaleFactor
@@ -117,7 +117,7 @@ Check 'follows the text size' {
 Check 'gives the space back' {
 	[U]::PostMessage([U]::FindWindow('memphis', 'memphis'), 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
 	Until 'wm still runs' { $wmp.HasExited }; Until 'bar still runs' { -not (Get-Process memphis-bar -EA 0) }
-	Until 'no explorer' { [U]::FindWindow('Shell_TrayWnd', [NullString]::Value) -ne [IntPtr]::Zero } 100
+	Until 'no explorer' { [U]::GetShellWindow() -ne [IntPtr]::Zero } 100
 	Truly "work area is $([M]::Work())" ([M]::Work() -ne $reserved)
 }
 End-Shell

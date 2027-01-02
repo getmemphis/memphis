@@ -19,7 +19,7 @@ use windows_sys::Win32::{
 			SYNCHRONIZATION_SYNCHRONIZE, SetEvent, WaitForSingleObject,
 		},
 	},
-	UI::WindowsAndMessaging::{FindWindowW, GetSystemMetrics, SM_SHUTTINGDOWN},
+	UI::WindowsAndMessaging::{GetShellWindow, GetSystemMetrics, SM_SHUTTINGDOWN},
 };
 
 use crate::{
@@ -86,14 +86,16 @@ pub fn memphis_exe() -> Option<PathBuf> {
 	)
 }
 
-pub fn taskbar_is_open() -> bool {
-	// SAFETY: the name is NUL-terminated.
-	unsafe { !FindWindowW(wide("Shell_TrayWnd").as_ptr(), ptr::null()).is_null() }
+/// Only explorer sets its desktop as this. Its taskbar says nothing, since the
+/// bar has a window of the same class to get tray icons.
+pub fn explorer_is_shell() -> bool {
+	// SAFETY: takes nothing.
+	unsafe { !GetShellWindow().is_null() }
 }
 
 /// Opens the Windows desktop if it isn't there, and waits for it.
 pub fn open_explorer() -> bool {
-	if taskbar_is_open() {
+	if explorer_is_shell() {
 		return true;
 	}
 	let folder = env::var_os("WINDIR").unwrap_or_else(|| r"C:\Windows".into());
@@ -106,7 +108,7 @@ pub fn open_explorer() -> bool {
 		let started = Instant::now();
 		while started.elapsed() < EXPLORER_TIME {
 			thread::sleep(Duration::from_millis(200));
-			if taskbar_is_open() {
+			if explorer_is_shell() {
 				return true;
 			}
 		}

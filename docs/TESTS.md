@@ -67,3 +67,12 @@ before you start: keep a second way in (another account, or a usb stick with win
 - [ ] a week of normal use, with restarts and windows updates
 - [ ] autostart apps like steam and discord open
 - [ ] store apps open from the launcher
+
+## tray
+
+only there when memphis is the shell.
+
+- [ ] discord and steam: a click opens them, a right click opens their menu, and quitting from there works
+- [ ] the icon of a graphics driver shows up and its menu works
+- [ ] an app running as admin: does a click reach it?
+- [ ] two monitors: the same icons on both bars, and the grid opens where you clicked

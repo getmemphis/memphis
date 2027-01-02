@@ -148,9 +148,7 @@ impl Panel {
 		scale: f32,
 		draw: impl FnOnce(&Canvas),
 	) -> Result<()> {
-		if self.drawing.is_none() {
-			self.drawing = Some(Drawing::new()?);
-		}
+		self.prepare()?;
 		let drawing = self.drawing.as_mut().expect("made above");
 		let pixels = SIZE {
 			cx: (size.w * scale).ceil() as i32,
@@ -180,6 +178,14 @@ impl Panel {
 			let _ = ShowWindow(self.window, SW_SHOWNA);
 		}
 		self.shown = true;
+		Ok(())
+	}
+
+	/// Gets ready to measure before anything was drawn.
+	pub fn prepare(&mut self) -> Result<()> {
+		if self.drawing.is_none() {
+			self.drawing = Some(Drawing::new()?);
+		}
 		Ok(())
 	}
 

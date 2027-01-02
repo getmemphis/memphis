@@ -274,6 +274,10 @@ pub enum Target {
 	App(usize),
 	/// Stands for this many apps that don't fit.
 	More(usize),
+	/// Opens the grid of tray icons.
+	Arrow,
+	/// A tray icon on the bar, counted from the left.
+	Kept(usize),
 	Status,
 	Clock,
 }
@@ -292,14 +296,24 @@ impl Place {
 }
 
 /// Where everything goes in a bar this wide. `status` and `clock` are the
-/// widths of what is in them.
-pub fn places(width: f32, tabs: &[u8], apps: usize, status: f32, clock: f32) -> Vec<Place> {
+/// widths of what is in them, `tray` is whether the grid has icons and how many
+/// are on the bar. Those go into the grid too before an app is left out.
+pub fn places(
+	width: f32,
+	tabs: &[u8],
+	apps: usize,
+	(arrow, kept): (bool, usize),
+	status: f32,
+	clock: f32,
+) -> Vec<Place> {
 	const TAB: f32 = 32.0;
 	const APP: f32 = 36.0;
 	const APP_STEP: f32 = 48.0;
 	/// Between the groups.
 	const SPACE: f32 = 16.0;
 	const PADDING: f32 = 12.0;
+	const TRAY: f32 = 32.0;
+	const TRAY_STEP: f32 = 36.0;
 
 	let mut places = vec![Place {
 		target: Target::Launcher,
@@ -326,8 +340,31 @@ pub fn places(width: f32, tabs: &[u8], apps: usize, status: f32, clock: f32) -> 
 		w: status,
 	};
 
-	let space = status.x - SPACE - left;
-	let fits = ((space + APP_STEP - APP) / APP_STEP).max(0.0) as usize;
+	let tray = |shown: usize| {
+		let arrow = (arrow || shown < kept).then_some(Target::Arrow);
+		let all: Vec<_> = arrow
+			.into_iter()
+			.chain((0..shown).map(Target::Kept))
+			.collect();
+		let wide = all.len() as f32 * TRAY_STEP - (TRAY_STEP - TRAY);
+		let start = status.x - PADDING - wide;
+		(all.into_iter().enumerate())
+			.map(|(i, target)| Place {
+				target,
+				x: start + i as f32 * TRAY_STEP,
+				w: TRAY,
+			})
+			.collect::<Vec<_>>()
+	};
+	let space = |tray: &[Place]| tray.first().map_or(status.x, |p| p.x) - SPACE - left;
+	let fits = |space: f32| ((space + APP_STEP - APP) / APP_STEP).max(0.0) as usize;
+	let tray = (0..=kept)
+		.rev()
+		.map(tray)
+		.find(|tray| space(tray) >= 0.0 && apps <= fits(space(tray)))
+		.unwrap_or_else(|| tray(0));
+	let space = space(&tray);
+	let fits = fits(space);
 	let slots = apps.min(fits);
 	let shown = if apps > fits {
 		slots.saturating_sub(1)
@@ -346,8 +383,29 @@ pub fn places(width: f32, tabs: &[u8], apps: usize, status: f32, clock: f32) -> 
 		x: start + i as f32 * APP_STEP,
 		w: APP,
 	}));
+	places.extend(tray);
 	places.extend([status, clock]);
 	places
+}
+
+/// Before which of the kept icons something dropped at `x` goes, and where that
+/// is. Needs the arrow or a kept icon.
+pub fn gap(places: &[Place], x: f32) -> Option<(usize, f32)> {
+	/// Half of what is between two icons.
+	const HALF: f32 = 2.0;
+	let kept = || {
+		places
+			.iter()
+			.filter(|p| matches!(p.target, Target::Kept(_)))
+	};
+	let at = kept().filter(|p| p.x + p.w / 2.0 < x).count();
+	let last = places
+		.iter()
+		.rfind(|p| matches!(p.target, Target::Kept(_) | Target::Arrow))?;
+	let middle = kept()
+		.nth(at)
+		.map_or(last.right() + HALF, |next| next.x - HALF);
+	Some((at, middle))
 }
 
 /// The scaling for a bar on a monitor this wide, with the text size from
@@ -392,7 +450,7 @@ mod tests {
 
 	#[test]
 	fn places_match_the_mockup() {
-		let places = places(1256.0, &[1, 2, 3, 4], 5, 118.0, 85.0);
+		let places = places(1256.0, &[1, 2, 3, 4], 5, (false, 0), 118.0, 85.0);
 		let x = |target| places.iter().find(|p| p.target == target).unwrap().x;
 		assert_eq!(x(Target::Launcher), 13.0);
 		assert_eq!(x(Target::Workspace(1)), 70.0);
@@ -426,7 +484,7 @@ mod tests {
 
 	#[test]
 	fn arrow_keys_go_around() {
-		let places = places(700.0, &[1, 2], 40, 118.0, 85.0);
+		let places = places(700.0, &[1, 2], 40, (false, 0), 118.0, 85.0);
 		assert!(places.iter().any(|p| matches!(p.target, Target::More(_))));
 		let mut at = Target::Launcher;
 		let mut seen = vec![at];
@@ -459,15 +517,73 @@ mod tests {
 	fn nothing_overlaps_when_it_gets_full() {
 		let tabs = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 		for width in [776.0, 1000.0, 1256.0, 1896.0] {
-			for apps in 0..60 {
-				let places = places(width, &tabs, apps, 118.0, 85.0);
-				assert!(!overlap(&places), "{width} {apps}");
+			for (apps, kept) in (0..60).flat_map(|a| (0..6).map(move |k| (a, k))) {
+				let places = places(width, &tabs, apps, (true, kept), 118.0, 85.0);
+				assert!(!overlap(&places), "{width} {apps} {kept}");
 				let shown = places.iter().map(|p| match p.target {
 					Target::App(_) => 1,
 					Target::More(n) => n,
 					_ => 0,
 				});
 				assert_eq!(shown.sum::<usize>(), apps, "{width} {apps}");
+			}
+		}
+	}
+
+	#[test]
+	fn the_tray_is_left_of_the_status() {
+		let places = places(1256.0, &[1], 2, (true, 2), 118.0, 85.0);
+		let order: Vec<_> = places.iter().rev().map(|p| p.target).collect();
+		assert_eq!(
+			order[..5],
+			[
+				Target::Clock,
+				Target::Status,
+				Target::Kept(1),
+				Target::Kept(0),
+				Target::Arrow
+			]
+		);
+		let [arrow, first, second, status] = places[places.len() - 5..places.len() - 1] else {
+			panic!("the tray is missing");
+		};
+		assert_eq!((arrow.w, first.w, second.w), (32.0, 32.0, 32.0));
+		assert_eq!(first.x - arrow.right(), 4.0);
+		assert_eq!(second.x - first.right(), 4.0);
+		assert_eq!(status.x - second.right(), 12.0);
+	}
+
+	#[test]
+	fn a_dropped_icon_goes_into_the_closest_gap() {
+		let all = places(1256.0, &[1], 2, (true, 2), 118.0, 85.0);
+		let x = |target| all.iter().find(|p| p.target == target).unwrap().x;
+		let (first, second) = (x(Target::Kept(0)), x(Target::Kept(1)));
+		assert_eq!(gap(&all, 0.0), Some((0, first - 2.0)));
+		assert_eq!(gap(&all, first + 15.0), Some((0, first - 2.0)));
+		assert_eq!(gap(&all, first + 17.0), Some((1, second - 2.0)));
+		assert_eq!(gap(&all, 9999.0), Some((2, second + 34.0)));
+		let empty = places(1256.0, &[1], 2, (true, 0), 118.0, 85.0);
+		let arrow = empty.iter().find(|p| p.target == Target::Arrow).unwrap();
+		assert_eq!(gap(&empty, 500.0), Some((0, arrow.right() + 2.0)));
+		let none = places(1256.0, &[1], 2, (false, 0), 118.0, 85.0);
+		assert_eq!(gap(&none, 500.0), None);
+	}
+
+	#[test]
+	fn kept_icons_give_way_before_apps() {
+		for width in [776.0, 900.0, 1000.0, 1256.0] {
+			for (apps, kept) in (0..30).flat_map(|a| (1..6).map(move |k| (a, k))) {
+				for arrow in [false, true] {
+					let places = places(width, &[1, 2], apps, (arrow, kept), 118.0, 85.0);
+					let count =
+						|f: fn(&Target) -> bool| places.iter().filter(|p| f(&p.target)).count();
+					let shown = count(|t| matches!(t, Target::Kept(_)));
+					let more = count(|t| matches!(t, Target::More(_)));
+					let arrows = count(|t| *t == Target::Arrow);
+					let about = format!("{width} {apps} {kept} {arrow}");
+					assert!(more == 0 || shown == 0, "{about}");
+					assert_eq!(arrows, usize::from(arrow || shown < kept), "{about}");
+				}
 			}
 		}
 	}

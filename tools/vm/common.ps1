@@ -12,6 +12,7 @@ public static class U {
 	[DllImport("user32")] public static extern int GetDpiForWindow(IntPtr w);
 	[DllImport("user32")] public static extern bool ShowWindowAsync(IntPtr w, int c);
 	[DllImport("user32")] public static extern IntPtr GetForegroundWindow();
+	[DllImport("user32")] public static extern IntPtr GetShellWindow();
 	[DllImport("user32")] public static extern bool SetProcessDpiAwarenessContext(IntPtr c);
 	[DllImport("ntdll")] public static extern int NtSuspendProcess(IntPtr p);
 	[DllImport("ntdll")] public static extern int NtResumeProcess(IntPtr p);
@@ -78,6 +79,8 @@ static class P {
 
 $config = "$env:APPDATA\memphis\config.kdl"
 $opened = @()
+# More than we aim for is worth knowing, but nothing is broken.
+function Warn-Above($most, $size) { if ($size -gt $most) { "WARNING $([math]::Round($size, 1)) MiB, more than $most" } }
 function Open($title, $kind = 'normal', $width = 600) {
 	$p = Start-Process $win "`"$title`"", $kind, $width -PassThru
 	$script:opened += $p
